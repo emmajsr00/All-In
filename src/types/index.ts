@@ -84,6 +84,7 @@ export interface RubricSubItemDef {
   number: number;
   title: string;
   percentage: number;
+  periodId?: 'I_PERIODO' | 'II_PERIODO'; // Periodo al que pertenece la tarea o prueba
   totalPoints?: number; // Puntos totales (ej. 100 o 45 puntos)
   scoringMode?: 'PERCENTAGE' | 'POINTS';
 }
@@ -118,7 +119,29 @@ export interface EvaluationConfig {
   projectDefinitions: RubricSubItemDef[];
 }
 
+export type DisciplineFaultLevel = 'LEVE' | 'GRAVE' | 'MUY_GRAVE';
+
+export interface ConductIncident {
+  id: string;
+  studentId: string;
+  groupId: string;
+  teacherId?: string;
+  teacherName?: string; // Nombre del docente que reporta la falta
+  subjectId?: string; // Materia en la que ocurrió (opcional, ej. Matemática, Recreo, etc.)
+  subjectName?: string;
+  periodId: 'I_PERIODO' | 'II_PERIODO';
+  date: string; // YYYY-MM-DD
+  faultLevel: DisciplineFaultLevel;
+  pointsDeducted: number; // e.g. Leve=1-5, Grave=6-14, Muy Grave=15-35
+  description: string;
+  correctiveAction?: string; // Acción correctiva según reglamento interno MEP
+  notifiedGuardian?: boolean;
+  signedCommitment?: boolean;
+}
+
 export type AccommodationType = 'NONE' | 'NON_SIGNIFICANT' | 'SIGNIFICANT' | 'ACCESS';
+
+export type StudentStatus = 'ACTIVE' | 'TRANSFERRED' | 'WITHDRAWN' | 'GRADUATED';
 
 export interface Student {
   id: string;
@@ -127,8 +150,14 @@ export interface Student {
   firstName: string;
   firstLastName: string;
   secondLastName: string;
+  studentEmail?: string; // Correo electrónico del estudiante
   accommodation?: AccommodationType;
-  parentContact?: string;
+  parentContact?: string; // Teléfono / Contacto del encargado
+  guardianName?: string; // Nombre del encargado legal
+  guardianRelation?: string; // Parentesco (Madre, Padre, Abuelo/a, Encargado Legal, etc.)
+  guardianEmail?: string; // Correo electrónico del encargado legal
+  status?: StudentStatus; // Estado de matrícula (por defecto ACTIVE)
+  transferReason?: string; // Motivo de traslado o retiro si aplica
 }
 
 export type AttendanceStatus =
@@ -165,6 +194,10 @@ export interface SessionStudentDetail {
   studentId: string;
   attendance: AttendanceStatus;
   cotidianoLevel: 0 | 1 | 2 | 3; // 0=No eval/ausente, 1=Inicial (0.25), 2=Intermedio (0.50), 3=Avanzado (1.00)
+  justificationReason?: string; // Motivo de la justificación médica o de encargado
+  justificationDate?: string; // Fecha en que se presentó la justificación
+  justificationExpiresAt?: string; // Límite de 3 días hábiles reglamentarios MEP
+  observation?: string; // Observación o bitácora pedagógica de clase para este estudiante en esta sesión
 }
 
 export interface TaskGrade {

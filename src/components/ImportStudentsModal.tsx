@@ -16,6 +16,11 @@ interface ParsedStudentRow {
   firstLastName: string;
   secondLastName: string;
   firstName: string;
+  studentEmail?: string;
+  guardianName?: string;
+  parentContact?: string;
+  guardianRelation?: string;
+  guardianEmail?: string;
   isValid: boolean;
   isDuplicate: boolean;
   statusNote: string;
@@ -62,6 +67,11 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
         let colApellido1 = -1;
         let colApellido2 = -1;
         let colNombre = -1;
+        let colStudentEmail = -1;
+        let colGuardianName = -1;
+        let colGuardianPhone = -1;
+        let colGuardianRelation = -1;
+        let colGuardianEmail = -1;
 
         for (let r = 0; r < Math.min(rawData.length, 15); r++) {
           const row = rawData[r] || [];
@@ -76,6 +86,16 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
               colApellido2 = cIdx;
             } else if (['nombre', 'nombres'].includes(str)) {
               colNombre = cIdx;
+            } else if (['correo', 'correo estudiante', 'correo del estudiante', 'email', 'email estudiante'].includes(str)) {
+              colStudentEmail = cIdx;
+            } else if (['encargado', 'nombre encargado', 'nombre del encargado', 'encargado legal'].includes(str)) {
+              colGuardianName = cIdx;
+            } else if (['contacto', 'contacto encargado', 'telefono', 'teléfono', 'telefono encargado', 'teléfono encargado', 'celular'].includes(str)) {
+              colGuardianPhone = cIdx;
+            } else if (['parentesco', 'relacion', 'relación'].includes(str)) {
+              colGuardianRelation = cIdx;
+            } else if (['correo encargado', 'correo del encargado', 'email encargado', 'email del encargado'].includes(str)) {
+              colGuardianEmail = cIdx;
             }
           });
           if (colCedula !== -1 && (colNombre !== -1 || colApellido1 !== -1)) {
@@ -109,6 +129,11 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
           let a1 = String(row[colApellido1] || '').trim();
           let a2 = colApellido2 !== -1 ? String(row[colApellido2] || '').trim() : '';
           let nom = colNombre !== -1 ? String(row[colNombre] || '').trim() : '';
+          const sEmail = colStudentEmail !== -1 ? String(row[colStudentEmail] || '').trim() : '';
+          const gName = colGuardianName !== -1 ? String(row[colGuardianName] || '').trim() : '';
+          const gPhone = colGuardianPhone !== -1 ? String(row[colGuardianPhone] || '').trim() : '';
+          const gRel = colGuardianRelation !== -1 ? String(row[colGuardianRelation] || '').trim() : '';
+          const gEmail = colGuardianEmail !== -1 ? String(row[colGuardianEmail] || '').trim() : '';
 
           // Si el nombre viene unificado en una sola columna y falta apellido
           if (!a1 && nom) {
@@ -131,6 +156,11 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
             firstLastName: a1,
             secondLastName: a2,
             firstName: nom,
+            studentEmail: sEmail || undefined,
+            guardianName: gName || undefined,
+            parentContact: gPhone || undefined,
+            guardianRelation: gRel || undefined,
+            guardianEmail: gEmail || undefined,
             isValid,
             isDuplicate,
             statusNote: isDuplicate
@@ -167,7 +197,12 @@ export const ImportStudentsModal: React.FC<ImportStudentsModalProps> = ({
       firstLastName: r.firstLastName.trim() || 'Estudiante',
       secondLastName: r.secondLastName.trim() || '',
       firstName: r.firstName.trim() || 'Sin Nombre',
-      accommodation: 'NONE'
+      studentEmail: r.studentEmail || undefined,
+      accommodation: 'NONE',
+      guardianName: r.guardianName || undefined,
+      parentContact: r.parentContact || undefined,
+      guardianRelation: r.guardianRelation || undefined,
+      guardianEmail: r.guardianEmail || undefined
     }));
 
     await db.students.bulkAdd(studentsToInsert);

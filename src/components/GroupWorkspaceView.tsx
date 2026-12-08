@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   ArrowLeft,
   FileSpreadsheet,
@@ -29,7 +29,11 @@ import {
   Award,
   UserPlus,
   Users,
-  Edit3
+  Edit3,
+  ShieldAlert,
+  X,
+  Loader2,
+  MessageSquare
 } from 'lucide-react';
 import type {
   Group,
@@ -58,14 +62,22 @@ import {
 import {
   exportGradebookToExcel,
   exportStudentDossierToExcel,
-  exportAnnualConsolidatedToExcel
+  exportAnnualConsolidatedToExcel,
+  exportAttendanceGroupToExcel,
+  exportAttendanceStudentToExcel
 } from '../utils/excelExport';
+import { formatDateDMY } from '../utils/dateUtils';
 import { db } from '../db';
+import { downloadElementAsPDF, printElement } from '../utils/pdfExport';
 import { PeriodDatesModal } from './PeriodDatesModal';
 import { AddStudentModal } from './AddStudentModal';
 import { ImportStudentsModal } from './ImportStudentsModal';
 import { EditStudentModal } from './EditStudentModal';
 import { PDFReportModal } from './PDFReportModal';
+import { AttendancePDFReportModal } from './AttendancePDFReportModal';
+import { SeaReportModal } from './SeaReportModal';
+import { BatchBulletinsModal } from './BatchBulletinsModal';
+import { ConductIncidentsModal } from './ConductIncidentsModal';
 import { ConfirmModal } from './ConfirmModal';
 
 
@@ -126,7 +138,18 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   onDataChanged
 }) => {
   const isAdminOrDirector = userRole === 'DIRECTOR' || userRole === 'ADMIN' || userRole === 'DEVELOPER';
-  const [activeTab, setActiveTab] = useState<TabType>('REGISTRO_GENERAL');
+  const [activeTab, setActiveTabState] = useState<TabType>(() => {
+    const saved = localStorage.getItem('allin_nav_workspace_tab') as TabType | null;
+    const validTabs: TabType[] = [
+      'REGISTRO_GENERAL', 'ESTUDIANTES', 'ASISTENCIA', 'COTIDIANO',
+      'TAREAS', 'EVALUACIONES', 'PROYECTOS', 'PORTAFOLIO', 'INDICADORES', 'INDIVIDUAL'
+    ];
+    return saved && validTabs.includes(saved) ? saved : 'REGISTRO_GENERAL';
+  });
+  const setActiveTab = (tab: TabType) => {
+    setActiveTabState(tab);
+    localStorage.setItem('allin_nav_workspace_tab', tab);
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
   const [dossierMode, setDossierMode] = useState<DossierViewMode>('ALL');
@@ -201,6 +224,36 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const [showImportStudentsModal, setShowImportStudentsModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [showPDFReportModal, setShowPDFReportModal] = useState(false);
+  const [showSeaReportModal, setShowSeaReportModal] = useState(false);
+  const [showBatchBulletinsModal, setShowBatchBulletinsModal] = useState(false);
+  const [showExportAttendanceModal, setShowExportAttendanceModal] = useState(false);
+  const [showAttendancePDFModal, setShowAttendancePDFModal] = useState(false);
+  const [exportAttendanceSelectedStudentId, setExportAttendanceSelectedStudentId] = useState<string>('');
+  const [conductModalStudent, setConductModalStudent] = useState<Student | null>(null);
+  const attendanceScrollRef = useRef<HTMLDivElement>(null);
+
+  // Modal de Observaciones de Clase por Estudiante (Bitácora rápida)
+  const [studentObservationModal, setStudentObservationModal] = useState<{
+    sessionId: string;
+    studentId: string;
+    studentName: string;
+    sessionDate: string;
+    lessonsCount: number;
+    initialObservation: string;
+  } | null>(null);
+  const [currentObservationText, setCurrentObservationText] = useState('');
+
+  const openStudentObservation = (sess: ClassSession, stId: string, stName: string, currentObs?: string) => {
+    setStudentObservationModal({
+      sessionId: sess.id,
+      studentId: stId,
+      studentName: stName,
+      sessionDate: sess.date,
+      lessonsCount: sess.lessonsCount,
+      initialObservation: currentObs || ''
+    });
+    setCurrentObservationText(currentObs || '');
+  };
 
   // Función para eliminar un estudiante de TODOS los registros (igual a Control_Estudiantes.xlsm)
   const handleDeleteStudent = (st: Student) => {
@@ -276,10 +329,67 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   };
 
   const [selectedPeriod, setSelectedPeriod] = useState<'I_PERIODO' | 'II_PERIODO' | 'CONSOLIDADO_ANUAL'>(determineAutoPeriod);
+  const [attendancePeriodFilter, setAttendancePeriodFilter] = useState<'I_PERIODO' | 'II_PERIODO' | 'ANUAL'>(determineAutoPeriod);
+  const [cotidianoPeriodFilter, setCotidianoPeriodFilter] = useState<'I_PERIODO' | 'II_PERIODO' | 'ANUAL'>(determineAutoPeriod);
+  const [newSessionPeriodId, setNewSessionPeriodId] = useState<'I_PERIODO' | 'II_PERIODO'>(determineAutoPeriod);
   const [showPeriodDatesModal, setShowPeriodDatesModal] = useState(false);
 
   // Periodo activo para ingresar notas / clases
   const currentPeriodId: 'I_PERIODO' | 'II_PERIODO' = selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'II_PERIODO' : selectedPeriod;
+
+  // Sesiones y métricas para el módulo de Asistencia (filtradas por I Periodo, II Periodo o Todo el Año)
+  const attendanceSessionsToDisplay = (
+    attendancePeriodFilter === 'ANUAL'
+      ? [...sessions]
+      : sessions.filter(s => (s.periodId || 'I_PERIODO') === attendancePeriodFilter)
+  ).sort((a, b) => a.date.localeCompare(b.date));
+
+  // Sesiones y métricas para el módulo de Trabajo Cotidiano (filtradas por I Periodo, II Periodo o Todo el Año)
+  const cotidianoSessionsToDisplay = (
+    cotidianoPeriodFilter === 'ANUAL'
+      ? [...sessions]
+      : sessions.filter(s => (s.periodId || 'I_PERIODO') === cotidianoPeriodFilter)
+  ).sort((a, b) => a.date.localeCompare(b.date));
+
+  const asistenciaWeightValue = config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5;
+
+  const getAttendanceMetrics = (studentId: string) => {
+    let unexcused = 0;
+    let escapes = 0;
+    let tardies = 0;
+    let excused = 0;
+    let presents = 0;
+    let totalLessonsCount = 0;
+
+    attendanceSessionsToDisplay.forEach(sess => {
+      const lessons = sess.lessonsCount || 1;
+      totalLessonsCount += lessons;
+      const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === studentId);
+      const att = det?.attendance || 'PRESENT';
+
+      if (att === 'UNEXCUSED_ABSENCE') unexcused += lessons;
+      else if (att === 'LESSON_ESCAPE') escapes += lessons;
+      else if (att === 'TARDY') tardies += 1;
+      else if (att === 'EXCUSED_ABSENCE') excused += lessons;
+      else presents += lessons;
+    });
+
+    const tardiesEffective = Math.floor(tardies / 2);
+    const lostLessons = unexcused + escapes + tardiesEffective;
+    const finalAsisPercent = totalLessonsCount > 0
+      ? Math.max(0, Number(((1 - (lostLessons / totalLessonsCount)) * asistenciaWeightValue).toFixed(2)))
+      : asistenciaWeightValue;
+
+    return {
+      unexcused,
+      escapes,
+      tardies,
+      excused,
+      presents,
+      totalLessonsCount,
+      finalAsisPercent
+    };
+  };
 
   // Filtrar registros correspondientes al periodo seleccionado
   const activeSessions = sessions.filter(s => (s.periodId || 'I_PERIODO') === currentPeriodId);
@@ -356,6 +466,41 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     return full.includes(searchTerm.toLowerCase());
   });
 
+  const cotWeightValue = config.rubrics.find(r => r.key === 'cotidiano')?.percentage || 25;
+
+  // Lista calculada para Trabajo Cotidiano según el periodo seleccionado (I Periodo, II Periodo o Anual)
+  const cotidianoStudentsList = filteredList.map(item => {
+    if (cotidianoPeriodFilter === 'I_PERIODO') {
+      const p1Data = p1Students.find(p => p.studentId === item.studentId);
+      return {
+        ...item,
+        cotidianoPts: p1Data ? p1Data.cotidianoPts : item.cotidianoPts,
+        puntosCotidianoObtenidos: p1Data ? p1Data.puntosCotidianoObtenidos : item.puntosCotidianoObtenidos,
+        totalLessons: p1Data ? p1Data.totalLessons : item.totalLessons
+      };
+    } else if (cotidianoPeriodFilter === 'II_PERIODO') {
+      const p2Data = p2Students.find(p => p.studentId === item.studentId);
+      return {
+        ...item,
+        cotidianoPts: p2Data ? p2Data.cotidianoPts : item.cotidianoPts,
+        puntosCotidianoObtenidos: p2Data ? p2Data.puntosCotidianoObtenidos : item.puntosCotidianoObtenidos,
+        totalLessons: p2Data ? p2Data.totalLessons : item.totalLessons
+      };
+    } else {
+      const p1Data = p1Students.find(p => p.studentId === item.studentId);
+      const p2Data = p2Students.find(p => p.studentId === item.studentId);
+      const ptsObt = (p1Data?.puntosCotidianoObtenidos || 0) + (p2Data?.puntosCotidianoObtenidos || 0);
+      const totL = (p1Data?.totalLessons || 0) + (p2Data?.totalLessons || 0);
+      const avgPct = totL > 0 ? Number(((ptsObt / totL) * cotWeightValue).toFixed(2)) : 0;
+      return {
+        ...item,
+        cotidianoPts: avgPct,
+        puntosCotidianoObtenidos: Number(ptsObt.toFixed(2)),
+        totalLessons: totL
+      };
+    }
+  });
+
   const filteredAnnualList = annualConsolidatedStudents.filter(a => {
     const full = `${a.student.firstLastName} ${a.student.secondLastName} ${a.student.firstName} ${a.student.idNumber}`.toLowerCase();
     return full.includes(searchTerm.toLowerCase());
@@ -372,22 +517,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const annualInRecoveryCount = annualConsolidatedStudents.filter(a => a.annualCondition === 'Aplazado').length;
   const annualAvgGrade = (annualConsolidatedStudents.reduce((acc, curr) => acc + curr.annualAverage, 0) / (annualConsolidatedStudents.length || 1)).toFixed(1);
 
-  // Rubro caps y sumas actuales
+  // Filtrar definiciones de tareas, exámenes y proyectos correspondientes al periodo activo
+  const activeTaskDefinitions = (config.taskDefinitions || []).filter(t => !t.periodId || t.periodId === currentPeriodId);
+  const activeExamDefinitions = (config.examDefinitions || []).filter(e => !e.periodId || e.periodId === currentPeriodId);
+  const activeProjectDefinitions = (config.projectDefinitions || []).filter(p => !p.periodId || p.periodId === currentPeriodId);
+
+  // Rubro caps y sumas actuales (específicas del periodo activo)
   const tareasMaxWeight = config.rubrics.find(r => r.key === 'tareas')?.percentage || 10;
-  const tareasCurrentSum = (config.taskDefinitions || []).reduce((acc, t) => acc + Number(t.percentage), 0);
+  const tareasCurrentSum = activeTaskDefinitions.reduce((acc, t) => acc + Number(t.percentage), 0);
 
   const evaluacionesMaxWeight = config.rubrics.find(r => r.key === 'evaluaciones')?.percentage || 45;
-  const evaluacionesCurrentSum = (config.examDefinitions || []).reduce((acc, e) => acc + Number(e.percentage), 0);
+  const evaluacionesCurrentSum = activeExamDefinitions.reduce((acc, e) => acc + Number(e.percentage), 0);
 
   const proyectosMaxWeight = config.rubrics.find(r => r.key === 'proyectos')?.percentage || 15;
-  const proyectosCurrentSum = (config.projectDefinitions || []).reduce((acc, p) => acc + Number(p.percentage), 0);
+  const proyectosCurrentSum = activeProjectDefinitions.reduce((acc, p) => acc + Number(p.percentage), 0);
 
   // Registrar nueva clase/lección en el periodo activo
   const handleCreateSession = async () => {
+    const targetPeriod = newSessionPeriodId;
     const newSession: ClassSession = {
       id: `sess-${Date.now()}`,
       assignmentId: assignment.id,
-      periodId: currentPeriodId,
+      periodId: targetPeriod,
       date: newSessionDate,
       lessonsCount: Math.max(1, parseInt(newSessionLessonsStr) || 2),
       topic: newSessionTopic.trim() || 'Lección Regular',
@@ -408,6 +559,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     setShowAddSessionModal(false);
     setNewSessionTopic('');
     onDataChanged();
+
+    // Desplazar automáticamente el scroll hacia la derecha para que la nueva fecha quede a la vista
+    setTimeout(() => {
+      if (attendanceScrollRef.current) {
+        attendanceScrollRef.current.scrollTo({
+          left: attendanceScrollRef.current.scrollWidth,
+          behavior: 'smooth'
+        });
+      }
+    }, 150);
   };
 
   // Crear nuevo indicador con habilidad/área manual
@@ -509,9 +670,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       }
       const newDef: RubricSubItemDef = {
         id: `tdef-${Date.now()}`,
-        number: (config.taskDefinitions || []).length + 1,
+        number: activeTaskDefinitions.length + 1,
         title: newItemTitle.trim(),
         percentage: newItemPercentage,
+        periodId: currentPeriodId,
         totalPoints: newItemTotalPoints || 100
       };
       const updated = {
@@ -527,9 +689,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       }
       const newDef: RubricSubItemDef = {
         id: `edef-${Date.now()}`,
-        number: (config.examDefinitions || []).length + 1,
+        number: activeExamDefinitions.length + 1,
         title: newItemTitle.trim(),
         percentage: newItemPercentage,
+        periodId: currentPeriodId,
         totalPoints: newItemTotalPoints || 100
       };
       const updated = {
@@ -545,9 +708,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       }
       const newDef: RubricSubItemDef = {
         id: `pdef-${Date.now()}`,
-        number: (config.projectDefinitions || []).length + 1,
+        number: activeProjectDefinitions.length + 1,
         title: newItemTitle.trim(),
         percentage: newItemPercentage,
+        periodId: currentPeriodId,
         totalPoints: newItemTotalPoints || 100
       };
       const updated = {
@@ -849,12 +1013,87 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     );
   };
 
+  const dossierPrintRef = useRef<HTMLDivElement>(null);
+  const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+
+  const handleDownloadDossierPDF = async () => {
+    if (!dossierPrintRef.current || !selectedStudentComputed) return;
+    setIsDownloadingDossier(true);
+    try {
+      const studentName = `${selectedStudentComputed.student.firstLastName}_${selectedStudentComputed.student.firstName}`.replace(/\s+/g, '_');
+      const periodLabel = selectedPeriod === 'I_PERIODO' ? 'I_Periodo' : selectedPeriod === 'II_PERIODO' ? 'II_Periodo' : 'Consolidado_Anual';
+      const filename = `Expediente_${studentName}_${group.sectionCode}_${periodLabel}.pdf`;
+      await downloadElementAsPDF(dossierPrintRef.current, {
+        filename,
+        orientation: 'portrait',
+        format: 'letter',
+        marginMm: 8
+      });
+    } catch (err) {
+      console.error('Error al descargar PDF del expediente:', err);
+      alert('Ocurrió un error al descargar el PDF. Puede usar la opción de Imprimir.');
+    } finally {
+      setIsDownloadingDossier(false);
+    }
+  };
+
+  const handlePrintDossier = () => {
+    if (dossierPrintRef.current) {
+      printElement(dossierPrintRef.current, {
+        orientation: 'portrait',
+        title: `Expediente_${selectedStudentComputed?.student.firstLastName || 'Estudiante'}_${group.sectionCode}`
+      });
+    } else {
+      window.print();
+    }
+  };
+
+  const handleExportAttendanceGroupExcel = () => {
+    const periodLabel = selectedPeriod === 'I_PERIODO' ? 'I Periodo' : selectedPeriod === 'II_PERIODO' ? 'II Periodo' : 'Consolidado Anual';
+    const asisWeight = config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5;
+    exportAttendanceGroupToExcel(
+      institutionName,
+      group.sectionCode,
+      subject.name,
+      teacherName,
+      periodLabel,
+      students,
+      sessions,
+      sessionDetails,
+      asisWeight
+    );
+  };
+
+  const handleExportAttendanceSingleStudentExcel = (stId?: string) => {
+    const targetId = stId || exportAttendanceSelectedStudentId || students[0]?.id;
+    const targetStudent = students.find(s => s.id === targetId);
+    if (!targetStudent) return;
+    const periodLabel = selectedPeriod === 'I_PERIODO' ? 'I Periodo' : selectedPeriod === 'II_PERIODO' ? 'II Periodo' : 'Consolidado Anual';
+    const asisWeight = config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5;
+    exportAttendanceStudentToExcel(
+      institutionName,
+      group.sectionCode,
+      subject.name,
+      teacherName,
+      periodLabel,
+      targetStudent,
+      sessions,
+      sessionDetails,
+      asisWeight
+    );
+  };
+
   const isPortafolioEnabled = config.rubrics.some(r => r.key === 'portafolio' && r.enabled);
   const selectedStudentComputed = calculatedStudents.find(c => c.studentId === selectedStudentId);
 
   // Menú lateral ordenado según tus requerimientos
   const navMenuItems: { id: TabType; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'REGISTRO_GENERAL', label: 'Registro General', icon: <FileSpreadsheet size={16} /> },
+    {
+      id: 'REGISTRO_GENERAL',
+      label: selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'Consolidado Anual' : 'Registro General',
+      icon: <FileSpreadsheet size={16} />,
+      badge: selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'Anual' : selectedPeriod === 'I_PERIODO' ? 'I P' : 'II P'
+    },
     ...(isAdminOrDirector ? [{ id: 'ESTUDIANTES' as TabType, label: 'Lista de Estudiantes', icon: <Users size={16} color="#6366f1" />, badge: `${students.length}` }] : []),
     { id: 'ASISTENCIA', label: 'Asistencia', icon: <CalendarCheck size={16} color="#4f46e5" />, badge: `${config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5}%` },
     { id: 'COTIDIANO', label: 'Trabajo Cotidiano', icon: <Target size={16} color="#06b6d4" />, badge: `${config.rubrics.find(r => r.key === 'cotidiano')?.percentage || 25}%` },
@@ -1009,26 +1248,15 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             Configurar Rubros
           </button>
           {isAdminOrDirector && (
-            <>
-              <button
-                onClick={() => setShowAddStudentModal(true)}
-                className="btn btn-secondary btn-sm"
-                style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
-                title="Agregar estudiante nuevo con autocompletado por cédula o manual"
-              >
-                <UserPlus size={14} color="#6366f1" />
-                + Estudiante
-              </button>
-              <button
-                onClick={() => setShowImportStudentsModal(true)}
-                className="btn btn-secondary btn-sm"
-                style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
-                title="Importar lista de estudiantes desde archivo Excel (.xlsx / .xls)"
-              >
-                <FileSpreadsheet size={14} color="#10b981" />
-                Importar Lista de Estudiantes
-              </button>
-            </>
+            <button
+              onClick={() => setShowAddStudentModal(true)}
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
+              title="Agregar estudiante nuevo con autocompletado por cédula o manual"
+            >
+              <UserPlus size={14} color="#6366f1" />
+              + Estudiante
+            </button>
           )}
           <button
             onClick={() => setShowPDFReportModal(true)}
@@ -1038,6 +1266,15 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           >
             <Printer size={14} color="#ef4444" />
             Reporte PDF
+          </button>
+          <button
+            onClick={() => setShowBatchBulletinsModal(true)}
+            className="btn btn-secondary btn-sm"
+            style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
+            title="Imprimir todos los boletines de la sección juntos (un estudiante por página)"
+          >
+            <Users size={14} color="#4f46e5" />
+            Boletines Masivos
           </button>
           {selectedPeriod === 'CONSOLIDADO_ANUAL' ? (
             <button onClick={handleExportAnnualExcel} className="btn btn-primary btn-sm" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)' }}>
@@ -1053,337 +1290,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
       </div>
 
-      {/* RENDERIZADO SEGÚN EL MODO: CONSOLIDADO ANUAL O MÓDULOS DE PERIODO */}
-      {selectedPeriod === 'CONSOLIDADO_ANUAL' ? (
-        <div className="glass-panel" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          {/* Header del Consolidado Anual */}
-          <div style={{
-            padding: '16px 22px',
-            background: 'var(--bg-surface)',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '14px'
-          }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="badge" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: 'white', fontWeight: 800 }}>
-                  Consolidado Anual Oficial
-                </span>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>
-                  Consolidado Anual de Calificaciones y Convocatorias (MEP)
-                </h3>
-              </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-                Fórmula MEP: {p1Weight}% (I Periodo) + {p2Weight}% (II Periodo) = Promedio Anual (100%). Nota mínima de aprobación: <strong>{config.passingGrade} pts</strong>.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Search size={15} color="#64748b" />
-                <input
-                  type="text"
-                  placeholder="Buscar estudiante o cédula..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-main)',
-                    color: 'var(--text-main)',
-                    fontSize: '0.85rem',
-                    outline: 'none',
-                    width: '230px'
-                  }}
-                />
-              </div>
-
-              {isAdminOrDirector && (
-                <>
-                  <button
-                    onClick={() => setShowAddStudentModal(true)}
-                    className="btn btn-secondary btn-sm"
-                    style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
-                  >
-                    <UserPlus size={14} color="#4f46e5" />
-                    + Agregar Estudiante
-                  </button>
-                  <button
-                    onClick={() => setShowImportStudentsModal(true)}
-                    className="btn btn-secondary btn-sm"
-                    style={{ display: 'flex', alignItems: 'center', gap: '5px' }}
-                  >
-                    <FileSpreadsheet size={14} color="#10b981" />
-                    Importar Nómina (.xlsx)
-                  </button>
-                </>
-              )}
-              <button
-                onClick={handleExportAnnualExcel}
-                className="btn btn-primary btn-sm"
-                style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)' }}
-              >
-                <Download size={14} />
-                Exportar Consolidado (.xlsx)
-              </button>
-            </div>
-          </div>
-
-
-          {/* Fila de Tarjetas Resumen de Rendimiento Anual */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: '12px',
-            padding: '16px 22px',
-            background: 'rgba(0,0,0,0.02)',
-            borderBottom: '1px solid var(--border-subtle)'
-          }}>
-            <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(79, 70, 229, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4f46e5' }}>
-                <FileSpreadsheet size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Total Alumnos</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{students.length}</div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10b981' }}>
-                <CheckCircle size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Aprobados Directos</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#10b981' }}>
-                  {annualConsolidatedStudents.filter(a => a.annualCondition === 'Aprobado').length}
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f59e0b' }}>
-                <AlertTriangle size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>En Convocatoria</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f59e0b' }}>
-                  {annualInRecoveryCount}
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(5, 150, 105, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
-                <Award size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Promovidos Convocatoria</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
-                  {annualConsolidatedStudents.filter(a => a.finalCondition.includes('Convocatoria')).length}
-                </div>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6366f1' }}>
-                <Percent size={20} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Promedio Anual</div>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#6366f1' }}>{annualAvgGrade}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Tabla Maestra del Consolidado Anual */}
-          <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-              <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 10, borderBottom: '2px solid var(--border-subtle)' }}>
-                <tr>
-                  <th style={{ padding: '12px 14px', width: '35px', color: 'var(--text-muted)' }}>#</th>
-                  <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Estudiante</th>
-                  <th style={{ padding: '12px 14px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>Cédula</th>
-                  <th style={{ padding: '12px 12px', textAlign: 'center' }}>
-                    <div style={{ fontWeight: 700 }}>I Periodo</div>
-                    <div style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 800 }}>{p1Weight}%</div>
-                  </th>
-                  <th style={{ padding: '12px 12px', textAlign: 'center' }}>
-                    <div style={{ fontWeight: 700 }}>II Periodo</div>
-                    <div style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 800 }}>{p2Weight}%</div>
-                  </th>
-                  <th style={{ padding: '12px 14px', textAlign: 'center', background: 'rgba(79, 70, 229, 0.08)' }}>
-                    <div style={{ fontWeight: 800, color: '#4f46e5' }}>PROMEDIO ANUAL</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>100%</div>
-                  </th>
-                  <th style={{ padding: '12px 12px', textAlign: 'center' }}>Condición Anual</th>
-                  <th style={{ padding: '12px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.06)' }}>
-                    <div style={{ fontWeight: 700, color: '#f59e0b' }}>1° Convocatoria</div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Pase: {config.passingGrade} pts</div>
-                  </th>
-                  <th style={{ padding: '12px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.06)' }}>
-                    <div style={{ fontWeight: 700, color: '#f59e0b' }}>2° Convocatoria</div>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Pase: {config.passingGrade} pts</div>
-                  </th>
-                  <th style={{ padding: '12px 14px', textAlign: 'center' }}>Condición Final</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAnnualList.map((item, idx) => {
-                  const isAplazado = item.annualCondition === 'Aplazado';
-                  const isConv1Failed = isAplazado && item.convocatoria1 !== undefined && item.convocatoria1 < (config.passingGrade || 70);
-
-                  return (
-                    <tr
-                      key={item.studentId}
-                      className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                      onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                      onClick={() => setActiveGradingStudentId(item.studentId)}
-                      style={{ borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer' }}
-                    >
-                      <td style={{ padding: '10px 14px', color: 'var(--text-muted)', fontWeight: 600 }}>{idx + 1}</td>
-                      <td style={{ padding: '10px 14px', fontWeight: 700 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span>{item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}</span>
-                          {item.student.accommodation && item.student.accommodation !== 'NONE' && (
-                            <span className="badge" style={{ fontSize: '0.68rem', padding: '1px 5px', background: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
-                              Adecuación
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px 14px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {item.student.idNumber}
-                      </td>
-
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
-                        {item.period1Grade}
-                      </td>
-
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
-                        {item.period2Grade}
-                      </td>
-
-                      <td style={{
-                        padding: '10px 14px',
-                        textAlign: 'center',
-                        fontWeight: 900,
-                        fontSize: '0.95rem',
-                        fontFamily: 'var(--font-mono)',
-                        background: 'rgba(79, 70, 229, 0.05)',
-                        color: item.annualAverage >= (config.passingGrade || 70) ? '#10b981' : '#ef4444'
-                      }}>
-                        {item.annualAverage}
-                      </td>
-
-                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <span className="badge" style={{
-                          background: item.annualCondition === 'Aprobado' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                          color: item.annualCondition === 'Aprobado' ? '#10b981' : '#f59e0b',
-                          fontWeight: 800,
-                          fontSize: '0.78rem'
-                        }}>
-                          {item.annualCondition}
-                        </span>
-                      </td>
-
-                      {/* 1° Convocatoria */}
-                      <td style={{ padding: '8px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.03)' }}>
-                        {isAplazado ? (
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="1"
-                            placeholder="Nota..."
-                            value={item.convocatoria1 !== undefined ? item.convocatoria1 : ''}
-                            onChange={(e) => {
-                              const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
-                              handleUpdateConvocatoria(item.studentId, 1, val);
-                            }}
-                            style={{
-                              width: '70px',
-                              padding: '5px 8px',
-                              textAlign: 'center',
-                              borderRadius: '6px',
-                              border: '1px solid #f59e0b',
-                              background: 'var(--bg-main)',
-                              color: 'var(--text-main)',
-                              fontWeight: 800,
-                              fontFamily: 'var(--font-mono)',
-                              fontSize: '0.85rem'
-                            }}
-                          />
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>-</span>
-                        )}
-                      </td>
-
-                      {/* 2° Convocatoria */}
-                      <td style={{ padding: '8px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.03)' }}>
-                        {isConv1Failed ? (
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="1"
-                            placeholder="Nota..."
-                            value={item.convocatoria2 !== undefined ? item.convocatoria2 : ''}
-                            onChange={(e) => {
-                              const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
-                              handleUpdateConvocatoria(item.studentId, 2, val);
-                            }}
-                            style={{
-                              width: '70px',
-                              padding: '5px 8px',
-                              textAlign: 'center',
-                              borderRadius: '6px',
-                              border: '1px solid #f59e0b',
-                              background: 'var(--bg-main)',
-                              color: 'var(--text-main)',
-                              fontWeight: 800,
-                              fontFamily: 'var(--font-mono)',
-                              fontSize: '0.85rem'
-                            }}
-                          />
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>-</span>
-                        )}
-                      </td>
-
-                      {/* Condición Final */}
-                      <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                        <span className="badge" style={{
-                          background: item.finalCondition.includes('Aprobado')
-                            ? 'rgba(16, 185, 129, 0.15)'
-                            : item.finalCondition === 'Reprobado'
-                            ? 'rgba(239, 68, 68, 0.15)'
-                            : 'rgba(245, 158, 11, 0.15)',
-                          color: item.finalCondition.includes('Aprobado')
-                            ? '#10b981'
-                            : item.finalCondition === 'Reprobado'
-                            ? '#ef4444'
-                            : '#f59e0b',
-                          fontWeight: 800,
-                          fontSize: '0.8rem'
-                        }}>
-                          {item.finalCondition}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
         /* WORKSPACE LAYOUT: SIDEBAR IZQUIERDO + CONTENIDO DERECHO */
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '16px', alignItems: 'start' }}>
+      <div className="workspace-main-grid" style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '16px', alignItems: 'start' }}>
 
         {/* SIDEBAR LATERAL IZQUIERDO */}
         <aside className="glass-panel no-print workspace-sidebar" style={{
@@ -1447,30 +1355,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             </button>
           ))}
 
-          {/* Accesos rápidos de matrícula y reportes */}
+          {/* Accesos rápidos de reportes */}
           <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {isAdminOrDirector && (
-              <>
-                <button
-                  onClick={() => setShowAddStudentModal(true)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ width: '100%', justifyContent: 'flex-start', gap: '7px', fontSize: '0.78rem' }}
-                  title="Agregar estudiante nuevo con autocompletado por cédula o manual"
-                >
-                  <UserPlus size={14} color="#6366f1" />
-                  <span>+ Estudiante</span>
-                </button>
-                <button
-                  onClick={() => setShowImportStudentsModal(true)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ width: '100%', justifyContent: 'flex-start', gap: '7px', fontSize: '0.78rem' }}
-                  title="Cargar nómina oficial desde archivo Excel"
-                >
-                  <FileSpreadsheet size={14} color="#10b981" />
-                  <span>Importar Lista (.xlsx)</span>
-                </button>
-              </>
-            )}
             <button
               onClick={() => setShowPDFReportModal(true)}
               className="btn btn-secondary btn-sm"
@@ -1479,6 +1365,15 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             >
               <Printer size={14} color="#ef4444" />
               <span>Reporte Oficial PDF</span>
+            </button>
+            <button
+              onClick={() => setShowBatchBulletinsModal(true)}
+              className="btn btn-secondary btn-sm"
+              style={{ width: '100%', justifyContent: 'flex-start', gap: '7px', fontSize: '0.78rem' }}
+              title="Imprimir todos los boletines de la sección juntos (un estudiante por página)"
+            >
+              <Users size={14} color="#4f46e5" />
+              <span>Boletines Masivos</span>
             </button>
           </div>
         </aside>
@@ -1489,147 +1384,465 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               TAB 1: REGISTRO GENERAL DE CALIFICACIONES
              ======================================================== */}
           {activeTab === 'REGISTRO_GENERAL' && (
-            <div className="glass-panel" style={{ overflow: 'hidden' }}>
-              <div style={{
-                padding: '14px 20px',
-                background: 'var(--bg-surface)',
-                borderBottom: '1px solid var(--border-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Search size={15} color="#64748b" />
-                  <input
-                    type="text"
-                    placeholder="Filtrar por estudiante o cédula..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-main)',
-                      color: 'var(--text-main)',
-                      fontSize: '0.85rem',
-                      outline: 'none',
-                      width: '240px'
-                    }}
-                  />
+            selectedPeriod === 'CONSOLIDADO_ANUAL' ? (
+              <div className="glass-panel" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                {/* Header del Consolidado Anual */}
+                <div style={{
+                  padding: '16px 22px',
+                  background: 'var(--bg-surface)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '14px'
+                }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span className="badge" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: 'white', fontWeight: 800 }}>
+                        Consolidado Anual Oficial
+                      </span>
+                      <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>
+                        Consolidado Anual de Calificaciones y Convocatorias (MEP)
+                      </h3>
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+                      Fórmula MEP: {p1Weight}% (I Periodo) + {p2Weight}% (II Periodo) = Promedio Anual (100%). Nota mínima de aprobación: <strong>{config.passingGrade} pts</strong>.
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Search size={15} color="#64748b" />
+                      <input
+                        type="text"
+                        placeholder="Buscar estudiante o cédula..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        style={{
+                          padding: '7px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-main)',
+                          color: 'var(--text-main)',
+                          fontSize: '0.85rem',
+                          outline: 'none',
+                          width: '230px'
+                        }}
+                      />
+                    </div>
+
+                    <button
+                      onClick={handleExportAnnualExcel}
+                      className="btn btn-primary btn-sm"
+                      style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)' }}
+                    >
+                      <Download size={14} />
+                      Exportar Consolidado (.xlsx)
+                    </button>
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '14px', alignItems: 'center', fontSize: '0.82rem' }}>
-                  <span>Pase: <strong style={{ color: '#4f46e5' }}>{config.passingGrade} pts</strong></span>
-                  <span>Promedio: <strong>{avgGrade}</strong></span>
-                  <span style={{ color: '#16a34a', fontWeight: 700 }}>● {passingCount} Aprobados</span>
-                  {failingCount > 0 && <span style={{ color: '#dc2626', fontWeight: 700 }}>● {failingCount} Aplazados</span>}
+
+                {/* Fila de Tarjetas Resumen de Rendimiento Anual */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '12px',
+                  padding: '16px 22px',
+                  background: 'rgba(0,0,0,0.02)',
+                  borderBottom: '1px solid var(--border-subtle)'
+                }}>
+                  <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(79, 70, 229, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4f46e5' }}>
+                      <FileSpreadsheet size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Total Alumnos</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>{students.length}</div>
+                    </div>
+                  </div>
+
+                  <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10b981' }}>
+                      <CheckCircle size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Aprobados Directos</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#10b981' }}>
+                        {annualConsolidatedStudents.filter(a => a.annualCondition === 'Aprobado').length}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f59e0b' }}>
+                      <AlertTriangle size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>En Convocatoria</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f59e0b' }}>
+                        {annualInRecoveryCount}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(5, 150, 105, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
+                      <Award size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Promovidos Convocatoria</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#059669' }}>
+                        {annualConsolidatedStudents.filter(a => a.finalCondition.includes('Convocatoria')).length}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6366f1' }}>
+                      <Percent size={20} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Promedio Anual</div>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#6366f1' }}>{annualAvgGrade}</div>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-                  <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 10, borderBottom: '2px solid var(--border-subtle)' }}>
-                    <tr>
-                      <th style={{ padding: '12px 14px', width: '35px', color: 'var(--text-muted)' }}>#</th>
-                      <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Estudiante</th>
-                      <th style={{ padding: '12px 14px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>Cédula</th>
-
-                      {config.rubrics.filter(r => r.enabled).map(r => (
-                        <th key={r.id} style={{ padding: '12px 10px', textAlign: 'center' }}>
-                          <div style={{ fontWeight: 700 }}>{r.label}</div>
-                          <div style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 800 }}>{r.percentage}%</div>
+                {/* Tabla Maestra del Consolidado Anual */}
+                <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                    <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 10, borderBottom: '2px solid var(--border-subtle)' }}>
+                      <tr>
+                        <th style={{ padding: '12px 14px', width: '35px', color: 'var(--text-muted)' }}>#</th>
+                        <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Estudiante</th>
+                        <th style={{ padding: '12px 14px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>Cédula</th>
+                        <th style={{ padding: '12px 12px', textAlign: 'center' }}>
+                          <div style={{ fontWeight: 700 }}>I Periodo</div>
+                          <div style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 800 }}>{p1Weight}%</div>
                         </th>
-                      ))}
-
-                      <th style={{ padding: '12px 14px', textAlign: 'center', background: 'rgba(79, 70, 229, 0.08)' }}>
-                        <div style={{ fontWeight: 800, color: '#4f46e5' }}>NOTA FINAL</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>100%</div>
-                      </th>
-                      <th style={{ padding: '12px 14px', textAlign: 'center' }}>Condición</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredList.map((item, idx) => (
-                      <tr
-                        key={item.studentId}
-                        className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                        onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                        onClick={() => setActiveGradingStudentId(item.studentId)}
-                        style={{ borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer' }}
-                      >
-                        <td style={{ padding: '10px 14px', color: 'var(--text-muted)', fontWeight: 600 }}>{idx + 1}</td>
-                        <td style={{ padding: '10px 14px', fontWeight: 700 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                            <span>{item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}</span>
-                            {isAdminOrDirector && (
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', opacity: 0.6 }} className="no-print">
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); setEditingStudent(item.student); }}
-                                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', color: 'var(--text-muted)' }}
-                                  title="Editar estudiante"
-                                >
-                                  <Edit3 size={13} />
-                                </button>
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); handleDeleteStudent(item.student); }}
-                                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', color: '#ef4444' }}
-                                  title="Eliminar estudiante"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                        <td style={{ padding: '10px 14px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                          {item.student.idNumber}
-                        </td>
-
-                        {config.rubrics.filter(r => r.enabled).map(r => {
-                          let val = 0;
-                          if (r.key === 'asistencia') val = item.asistenciaPts;
-                          else if (r.key === 'cotidiano') val = item.cotidianoPts;
-                          else if (r.key === 'tareas') val = item.tareasPts;
-                          else if (r.key === 'evaluaciones') val = item.evaluacionesPts;
-                          else if (r.key === 'proyectos') val = item.proyectosPts;
-                          else if (r.key === 'portafolio') val = item.portafolioPts;
-
-                          return (
-                            <td key={r.id} style={{ padding: '10px', textAlign: 'center', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-                              {val}
-                            </td>
-                          );
-                        })}
-
-                        <td style={{
-                          padding: '10px 14px',
-                          textAlign: 'center',
-                          fontWeight: 800,
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.95rem',
-                          background: 'rgba(79, 70, 229, 0.05)',
-                          color: item.notaFinal >= config.passingGrade ? '#10b981' : '#ef4444'
-                        }}>
-                          {item.notaFinal}
-                        </td>
-
-                        <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                          <span className="badge" style={{
-                            background: item.condicion === 'Aprobado' ? 'var(--badge-present-bg)' : 'var(--badge-absent-bg)',
-                            color: item.condicion === 'Aprobado' ? 'var(--badge-present-text)' : 'var(--badge-absent-text)'
-                          }}>
-                            {item.condicion === 'Aprobado' ? <CheckCircle size={12} /> : <AlertCircle size={12} />}
-                            {item.condicion}
-                          </span>
-                        </td>
+                        <th style={{ padding: '12px 12px', textAlign: 'center' }}>
+                          <div style={{ fontWeight: 700 }}>II Periodo</div>
+                          <div style={{ fontSize: '0.72rem', color: '#4f46e5', fontWeight: 800 }}>{p2Weight}%</div>
+                        </th>
+                        <th style={{ padding: '12px 14px', textAlign: 'center', background: 'rgba(79, 70, 229, 0.08)' }}>
+                          <div style={{ fontWeight: 800, color: '#4f46e5' }}>PROMEDIO ANUAL</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>100%</div>
+                        </th>
+                        <th style={{ padding: '12px 12px', textAlign: 'center' }}>Condición Anual</th>
+                        <th style={{ padding: '12px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.06)' }}>
+                          <div style={{ fontWeight: 700, color: '#f59e0b' }}>1° Convocatoria</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Pase: {config.passingGrade} pts</div>
+                        </th>
+                        <th style={{ padding: '12px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.06)' }}>
+                          <div style={{ fontWeight: 700, color: '#f59e0b' }}>2° Convocatoria</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Pase: {config.passingGrade} pts</div>
+                        </th>
+                        <th style={{ padding: '12px 14px', textAlign: 'center' }}>Condición Final</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredAnnualList.map((item, idx) => {
+                        const isAplazado = item.annualCondition === 'Aplazado';
+                        const isConv1Failed = isAplazado && item.convocatoria1 !== undefined && item.convocatoria1 < (config.passingGrade || 70);
+
+                        return (
+                          <tr
+                            key={item.studentId}
+                            className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                            onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                            onClick={() => setActiveGradingStudentId(item.studentId)}
+                            style={{ borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                          >
+                            <td style={{ padding: '10px 14px', color: 'var(--text-muted)', fontWeight: 600 }}>{idx + 1}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 700 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span>{item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}</span>
+                                {item.student.accommodation && item.student.accommodation !== 'NONE' && (
+                                  <span className="badge" style={{ fontSize: '0.68rem', padding: '1px 5px', background: 'rgba(139, 92, 246, 0.15)', color: '#8b5cf6' }}>
+                                    Adecuación
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ padding: '10px 14px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                              {item.student.idNumber}
+                            </td>
+
+                            <td style={{ padding: '10px 12px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                              {item.period1Grade}
+                            </td>
+
+                            <td style={{ padding: '10px 12px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                              {item.period2Grade}
+                            </td>
+
+                            <td style={{
+                              padding: '10px 14px',
+                              textAlign: 'center',
+                              fontWeight: 900,
+                              fontSize: '0.95rem',
+                              fontFamily: 'var(--font-mono)',
+                              background: 'rgba(79, 70, 229, 0.05)',
+                              color: item.annualAverage >= (config.passingGrade || 70) ? '#10b981' : '#ef4444'
+                            }}>
+                              {item.annualAverage}
+                            </td>
+
+                            <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                              <span className="badge" style={{
+                                background: item.annualCondition === 'Aprobado' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                                color: item.annualCondition === 'Aprobado' ? '#10b981' : '#f59e0b',
+                                fontWeight: 800,
+                                fontSize: '0.78rem'
+                              }}>
+                                {item.annualCondition}
+                              </span>
+                            </td>
+
+                            {/* 1° Convocatoria */}
+                            <td style={{ padding: '8px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.03)' }}>
+                              {isAplazado ? (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  placeholder="Nota..."
+                                  value={item.convocatoria1 !== undefined ? item.convocatoria1 : ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
+                                    handleUpdateConvocatoria(item.studentId, 1, val);
+                                  }}
+                                  style={{
+                                    width: '70px',
+                                    padding: '5px 8px',
+                                    textAlign: 'center',
+                                    borderRadius: '6px',
+                                    border: '1px solid #f59e0b',
+                                    background: 'var(--bg-main)',
+                                    color: 'var(--text-main)',
+                                    fontWeight: 800,
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '0.85rem'
+                                  }}
+                                />
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>-</span>
+                              )}
+                            </td>
+
+                            {/* 2° Convocatoria */}
+                            <td style={{ padding: '8px 12px', textAlign: 'center', background: 'rgba(245, 158, 11, 0.03)' }}>
+                              {isConv1Failed ? (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  placeholder="Nota..."
+                                  value={item.convocatoria2 !== undefined ? item.convocatoria2 : ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
+                                    handleUpdateConvocatoria(item.studentId, 2, val);
+                                  }}
+                                  style={{
+                                    width: '70px',
+                                    padding: '5px 8px',
+                                    textAlign: 'center',
+                                    borderRadius: '6px',
+                                    border: '1px solid #f59e0b',
+                                    background: 'var(--bg-main)',
+                                    color: 'var(--text-main)',
+                                    fontWeight: 800,
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '0.85rem'
+                                  }}
+                                />
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>-</span>
+                              )}
+                            </td>
+
+                            {/* Condición Final */}
+                            <td style={{ padding: '10px 14px', textAlign: 'center' }}>
+                              <span className="badge" style={{
+                                background: item.finalCondition.includes('Aprobado')
+                                  ? 'rgba(16, 185, 129, 0.15)'
+                                  : item.finalCondition === 'Reprobado'
+                                    ? 'rgba(239, 68, 68, 0.15)'
+                                    : 'rgba(245, 158, 11, 0.15)',
+                                color: item.finalCondition.includes('Aprobado')
+                                  ? '#10b981'
+                                  : item.finalCondition === 'Reprobado'
+                                    ? '#ef4444'
+                                    : '#f59e0b',
+                                fontWeight: 800,
+                                fontSize: '0.8rem'
+                              }}>
+                                {item.finalCondition}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="glass-panel" style={{ overflow: 'hidden' }}>
+                <div style={{
+                  padding: '14px 20px',
+                  background: 'var(--bg-surface)',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Search size={15} color="#64748b" />
+                    <input
+                      type="text"
+                      placeholder="Filtrar por estudiante o cédula..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-main)',
+                        color: 'var(--text-main)',
+                        fontSize: '0.85rem',
+                        outline: 'none',
+                        width: '240px'
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '14px', alignItems: 'center', fontSize: '0.82rem' }}>
+                    <span>Pase: <strong style={{ color: '#4f46e5' }}>{config.passingGrade} pts</strong></span>
+                    <span>Promedio: <strong>{avgGrade}</strong></span>
+                    <span style={{ color: '#16a34a', fontWeight: 700 }}>● {passingCount} Aprobados</span>
+                    {failingCount > 0 && <span style={{ color: '#dc2626', fontWeight: 700 }}>● {failingCount} Aplazados</span>}
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                    <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 10, borderBottom: '2px solid var(--border-subtle)' }}>
+                      <tr>
+                        <th style={{ padding: '12px 14px', width: '35px', color: 'var(--text-muted)' }}>#</th>
+                        <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Estudiante</th>
+                        <th style={{ padding: '12px 14px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>Cédula</th>
+
+                        {config.rubrics.filter(r => r.enabled).map(r => (
+                          <th key={r.id} style={{ padding: '12px 10px', textAlign: 'center' }}>
+                            <div style={{ fontWeight: 700 }}>{r.label}</div>
+                            <div style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 800 }}>{r.percentage}%</div>
+                          </th>
+                        ))}
+
+                        <th style={{ padding: '12px 14px', textAlign: 'center', background: 'rgba(79, 70, 229, 0.08)' }}>
+                          <div style={{ fontWeight: 800, color: '#4f46e5' }}>NOTA FINAL</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>100%</div>
+                        </th>
+                        <th style={{ padding: '12px 14px', textAlign: 'center' }}>Condición</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredList.map((item, idx) => (
+                        <tr
+                          key={item.studentId}
+                          className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                          onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                          onClick={() => setActiveGradingStudentId(item.studentId)}
+                          style={{ borderBottom: '1px solid var(--border-subtle)', cursor: 'pointer' }}
+                        >
+                          <td style={{ padding: '10px 14px', color: 'var(--text-muted)', fontWeight: 600 }}>{idx + 1}</td>
+                          <td style={{ padding: '10px 14px', fontWeight: 700 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                              <span>{item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}</span>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }} className="no-print">
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); setConductModalStudent(item.student); }}
+                                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', color: '#f59e0b' }}
+                                  title="Boletas de Conducta y Acciones Correctivas MEP"
+                                >
+                                  <ShieldAlert size={15} />
+                                </button>
+                                {isAdminOrDirector && (
+                                  <>
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); setEditingStudent(item.student); }}
+                                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', color: 'var(--text-muted)' }}
+                                      title="Editar estudiante"
+                                    >
+                                      <Edit3 size={13} />
+                                    </button>
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); handleDeleteStudent(item.student); }}
+                                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', color: '#ef4444' }}
+                                      title="Eliminar estudiante"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td style={{ padding: '10px 14px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            {item.student.idNumber}
+                          </td>
+
+                          {config.rubrics.filter(r => r.enabled).map(r => {
+                            let val = 0;
+                            if (r.key === 'asistencia') val = item.asistenciaPts;
+                            else if (r.key === 'cotidiano') val = item.cotidianoPts;
+                            else if (r.key === 'tareas') val = item.tareasPts;
+                            else if (r.key === 'evaluaciones') val = item.evaluacionesPts;
+                            else if (r.key === 'proyectos') val = item.proyectosPts;
+                            else if (r.key === 'portafolio') val = item.portafolioPts;
+
+                            return (
+                              <td key={r.id} style={{ padding: '10px', textAlign: 'center', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
+                                {val}
+                              </td>
+                            );
+                          })}
+
+                          <td style={{
+                            padding: '10px 14px',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '0.95rem',
+                            background: 'rgba(79, 70, 229, 0.05)',
+                            color: item.notaFinal >= config.passingGrade ? '#10b981' : '#ef4444'
+                          }}>
+                            {item.notaFinal}
+                          </td>
+
+                          <td style={{ padding: '10px 14px', textAlign: 'center' }}>
+                            <span className="badge" style={{
+                              background: item.condicion === 'Aprobado' ? 'var(--badge-present-bg)' : 'var(--badge-absent-bg)',
+                              color: item.condicion === 'Aprobado' ? 'var(--badge-present-text)' : 'var(--badge-absent-text)'
+                            }}>
+                              {item.condicion === 'Aprobado' ? <CheckCircle size={12} /> : <AlertCircle size={12} />}
+                              {item.condicion}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )
           )}
 
           {/* ========================================================
@@ -1679,26 +1892,6 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       }}
                     />
                   </div>
-
-                  <button
-                    onClick={() => setShowAddStudentModal(true)}
-                    className="btn btn-primary"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '7px 14px' }}
-                    title="Agregar estudiante nuevo con autocompletado por cédula o manual"
-                  >
-                    <UserPlus size={15} />
-                    <span>+ Agregar Estudiante</span>
-                  </button>
-
-                  <button
-                    onClick={() => setShowImportStudentsModal(true)}
-                    className="btn btn-secondary"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '7px 14px' }}
-                    title="Cargar lista de estudiantes desde archivo Excel (.xlsx / .xls)"
-                  >
-                    <FileSpreadsheet size={15} color="#10b981" />
-                    <span>Importar Lista de Estudiantes</span>
-                  </button>
                 </div>
               </div>
 
@@ -1711,7 +1904,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       <th style={{ padding: '12px 14px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', width: '130px' }}>Cédula / ID</th>
                       <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Apellidos y Nombres</th>
                       <th style={{ padding: '12px 14px', color: 'var(--text-muted)', width: '180px' }}>Adecuación Curricular</th>
-                      <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Contacto Encargado</th>
+                      <th style={{ padding: '12px 14px', color: 'var(--text-muted)' }}>Encargado Legal</th>
                       <th style={{ padding: '12px 14px', textAlign: 'center', width: '150px' }}>Acciones</th>
                     </tr>
                   </thead>
@@ -1725,9 +1918,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       .map((st, idx) => {
                         const accomBadge =
                           st.accommodation === 'NON_SIGNIFICANT' ? { label: 'No Significativa', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.12)' } :
-                          st.accommodation === 'SIGNIFICANT' ? { label: 'Significativa', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' } :
-                          st.accommodation === 'ACCESS' ? { label: 'De Acceso', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' } :
-                          { label: 'Ninguna', color: '#64748b', bg: 'rgba(100, 116, 139, 0.1)' };
+                            st.accommodation === 'SIGNIFICANT' ? { label: 'Significativa', color: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.12)' } :
+                              st.accommodation === 'ACCESS' ? { label: 'De Acceso', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.12)' } :
+                                { label: 'Ninguna', color: '#64748b', bg: 'rgba(100, 116, 139, 0.1)' };
 
                         return (
                           <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
@@ -1736,7 +1929,12 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                               {st.idNumber}
                             </td>
                             <td style={{ padding: '11px 14px', fontWeight: 700 }}>
-                              {st.firstLastName} {st.secondLastName} {st.firstName}
+                              <div>{st.firstLastName} {st.secondLastName} {st.firstName}</div>
+                              {st.studentEmail && (
+                                <div style={{ fontSize: '0.74rem', fontWeight: 500, color: 'var(--text-muted)', marginTop: '2px' }}>
+                                  {st.studentEmail}
+                                </div>
+                              )}
                             </td>
                             <td style={{ padding: '11px 14px' }}>
                               <span style={{
@@ -1751,7 +1949,33 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                               </span>
                             </td>
                             <td style={{ padding: '11px 14px', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                              {st.parentContact || '—'}
+                              {(st.guardianName || st.parentContact || st.guardianRelation || st.guardianEmail) ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                  {st.guardianName && (
+                                    <div style={{ fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <span>{st.guardianName}</span>
+                                      {st.guardianRelation && (
+                                        <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '1px 6px', borderRadius: '6px', background: 'rgba(2, 132, 199, 0.12)', color: '#0284c7' }}>
+                                          {st.guardianRelation}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {!st.guardianName && st.guardianRelation && (
+                                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#0284c7' }}>{st.guardianRelation}</span>
+                                  )}
+                                  {st.parentContact && (
+                                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                                      Tel: {st.parentContact}
+                                    </div>
+                                  )}
+                                  {st.guardianEmail && (
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                      {st.guardianEmail}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : '—'}
                             </td>
                             <td style={{ padding: '11px 14px', textAlign: 'center' }}>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
@@ -1799,70 +2023,193 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 flexWrap: 'wrap',
                 gap: '12px'
               }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <CalendarCheck size={18} color="#4f46e5" />
-                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>
-                      Control de Asistencia por Fecha y Lecciones
-                    </h3>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <CalendarCheck size={18} color="#4f46e5" />
+                      <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>
+                        Control de Asistencia por Fecha y Lecciones
+                      </h3>
+                    </div>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Columnas fijadas: desplázate horizontalmente para ver las fechas de clase sin perder el nombre.
+                    </p>
                   </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Columnas fijadas: desplázate horizontalmente para ver las fechas de clase sin perder el nombre.
-                  </p>
+
+                  {/* Selector de Periodo de Asistencia (I Periodo / II Periodo / Todo el Año) */}
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    background: 'var(--bg-card-solid)',
+                    padding: '3px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    gap: '4px'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setAttendancePeriodFilter('I_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: attendancePeriodFilter === 'I_PERIODO' ? '#4f46e5' : 'transparent',
+                        color: attendancePeriodFilter === 'I_PERIODO' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      I Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttendancePeriodFilter('II_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: attendancePeriodFilter === 'II_PERIODO' ? '#4f46e5' : 'transparent',
+                        color: attendancePeriodFilter === 'II_PERIODO' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      II Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttendancePeriodFilter('ANUAL')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: attendancePeriodFilter === 'ANUAL' ? '#10b981' : 'transparent',
+                        color: attendancePeriodFilter === 'ANUAL' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      Todo el Año (Anual)
+                    </button>
+                  </div>
                 </div>
 
-                <button onClick={() => setShowAddSessionModal(true)} className="btn btn-primary btn-sm">
-                  <Plus size={15} />
-                  + Registrar Fecha / Clase
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    onClick={() => setShowAttendancePDFModal(true)}
+                    className="btn btn-secondary btn-sm"
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', borderColor: '#ef4444', color: '#ef4444', fontWeight: 700 }}
+                    title="Generar e imprimir Reporte Oficial de Asistencia y Ausencias en PDF"
+                  >
+                    <Printer size={15} color="#ef4444" />
+                    <span>Reporte de Ausencias (PDF)</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setNewSessionPeriodId(attendancePeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
+                      setShowAddSessionModal(true);
+                    }}
+                    className="btn btn-primary btn-sm"
+                  >
+                    <Plus size={15} />
+                    + Registrar Fecha / Clase
+                  </button>
+                </div>
               </div>
 
-              <div style={{ overflowX: 'auto', maxHeight: '72vh', position: 'relative' }}>
-                <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, textAlign: 'left', fontSize: '0.82rem' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 20 }}>
+              <div ref={attendanceScrollRef} style={{ overflowX: 'auto', maxHeight: '72vh', position: 'relative' }}>
+                <table style={{
+                  width: `${600 + (Math.max(1, attendanceSessionsToDisplay.length) * 170)}px`,
+                  minWidth: '100%',
+                  tableLayout: 'fixed',
+                  borderCollapse: 'separate',
+                  borderSpacing: 0,
+                  textAlign: 'left',
+                  fontSize: '0.82rem'
+                }}>
+                  <colgroup>
+                    <col style={{ width: '40px' }} />
+                    <col style={{ width: '210px' }} />
+                    <col style={{ width: '95px' }} />
+                    <col style={{ width: '75px' }} />
+                    <col style={{ width: '45px' }} />
+                    <col style={{ width: '45px' }} />
+                    <col style={{ width: '45px' }} />
+                    <col style={{ width: '45px' }} />
+                    {attendanceSessionsToDisplay.map(sess => (
+                      <col key={sess.id} style={{ width: '170px' }} />
+                    ))}
+                    {attendanceSessionsToDisplay.length === 0 && (
+                      <col style={{ width: '320px' }} />
+                    )}
+                  </colgroup>
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 40 }}>
                     <tr>
                       <th style={{
                         position: 'sticky',
                         left: 0,
-                        zIndex: 25,
-                        background: 'var(--bg-card)',
-                        padding: '12px 8px',
-                        width: '35px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '12px 6px',
+                        width: '40px',
+                        minWidth: '40px',
+                        maxWidth: '40px',
+                        textAlign: 'center',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)',
                         borderRight: '1px solid var(--border-subtle)'
                       }}>#</th>
 
                       <th style={{
                         position: 'sticky',
-                        left: '35px',
-                        zIndex: 25,
-                        background: 'var(--bg-card)',
+                        left: '40px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
                         padding: '12px 10px',
-                        minWidth: '175px',
+                        width: '210px',
+                        minWidth: '210px',
+                        maxWidth: '210px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)'
                       }}>Estudiante</th>
 
                       <th style={{
                         position: 'sticky',
-                        left: '210px',
-                        zIndex: 25,
-                        background: 'var(--bg-card)',
-                        padding: '12px 8px',
+                        left: '250px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '12px 6px',
                         width: '95px',
+                        minWidth: '95px',
+                        maxWidth: '95px',
+                        boxSizing: 'border-box',
                         fontFamily: 'var(--font-mono)',
                         borderBottom: '2px solid var(--border-subtle)'
                       }}>Cédula</th>
 
                       <th style={{
                         position: 'sticky',
-                        left: '305px',
-                        zIndex: 25,
-                        background: 'var(--bg-card)',
-                        padding: '8px',
+                        left: '345px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '8px 4px',
                         textAlign: 'center',
                         fontWeight: 800,
                         color: '#4f46e5',
-                        width: '85px',
+                        width: '75px',
+                        minWidth: '75px',
+                        maxWidth: '75px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)'
                       }}>
                         <div>% ASIS</div>
@@ -1871,12 +2218,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                       <th style={{
                         position: 'sticky',
-                        left: '390px',
-                        zIndex: 25,
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        padding: '8px',
+                        left: '420px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '8px 2px',
                         textAlign: 'center',
                         width: '45px',
+                        minWidth: '45px',
+                        maxWidth: '45px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)',
                         color: '#dc2626',
                         fontWeight: 800
@@ -1884,12 +2235,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                       <th style={{
                         position: 'sticky',
-                        left: '435px',
-                        zIndex: 25,
-                        background: 'rgba(245, 158, 11, 0.08)',
-                        padding: '8px',
+                        left: '465px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '8px 2px',
                         textAlign: 'center',
                         width: '45px',
+                        minWidth: '45px',
+                        maxWidth: '45px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)',
                         color: '#d97706',
                         fontWeight: 800
@@ -1897,12 +2252,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                       <th style={{
                         position: 'sticky',
-                        left: '480px',
-                        zIndex: 25,
-                        background: 'rgba(99, 102, 241, 0.08)',
-                        padding: '8px',
+                        left: '510px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '8px 2px',
                         textAlign: 'center',
                         width: '45px',
+                        minWidth: '45px',
+                        maxWidth: '45px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)',
                         color: '#4f46e5',
                         fontWeight: 800
@@ -1910,31 +2269,54 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                       <th style={{
                         position: 'sticky',
-                        left: '525px',
-                        zIndex: 25,
-                        background: 'rgba(16, 185, 129, 0.08)',
-                        padding: '8px',
+                        left: '555px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '8px 2px',
                         textAlign: 'center',
                         width: '45px',
+                        minWidth: '45px',
+                        maxWidth: '45px',
+                        boxSizing: 'border-box',
                         borderBottom: '2px solid var(--border-subtle)',
-                        borderRight: '2px solid var(--border-focus)',
-                        boxShadow: '4px 0 8px rgba(0,0,0,0.12)',
+                        borderRight: '2px solid #6366f1',
+                        boxShadow: '4px 0 10px rgba(0,0,0,0.18)',
                         color: '#16a34a',
                         fontWeight: 800
                       }}>AJ</th>
 
-                      {sessions.map(sess => (
+                      {attendanceSessionsToDisplay.map(sess => (
                         <th key={sess.id} style={{
                           padding: '8px 10px',
                           textAlign: 'center',
                           borderLeft: '1px solid var(--border-subtle)',
                           borderBottom: '2px solid var(--border-subtle)',
                           background: 'var(--bg-surface)',
-                          minWidth: '170px'
+                          backgroundColor: 'var(--bg-surface)',
+                          width: '170px',
+                          minWidth: '170px',
+                          maxWidth: '170px',
+                          boxSizing: 'border-box',
+                          zIndex: 10
                         }}>
-                          <div style={{ fontWeight: 800, color: '#4f46e5', fontSize: '0.88rem' }}>{sess.date}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                            <span style={{ fontWeight: 800, color: '#4f46e5', fontSize: '0.88rem' }}>{formatDateDMY(sess.date)}</span>
+                            {attendancePeriodFilter === 'ANUAL' && (
+                              <span style={{
+                                fontSize: '0.62rem',
+                                fontWeight: 800,
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                background: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'rgba(79, 70, 229, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                                color: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? '#4f46e5' : '#059669'
+                              }}>
+                                {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}
+                              </span>
+                            )}
+                          </div>
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '6px' }}>{sess.lessonsCount} Lecciones</div>
-                          
+
                           {/* Botones de acción masiva: Marcar a todos en esta lección */}
                           <div style={{
                             display: 'flex',
@@ -2037,182 +2419,294 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           </div>
                         </th>
                       ))}
+
+                      {attendanceSessionsToDisplay.length === 0 && (
+                        <th style={{
+                          padding: '24px 16px',
+                          textAlign: 'center',
+                          color: 'var(--text-muted)',
+                          fontStyle: 'italic',
+                          width: '320px',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          background: 'var(--bg-surface)'
+                        }}>
+                          No hay fechas registradas para {attendancePeriodFilter === 'ANUAL' ? 'el año' : attendancePeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredList.map((item, idx) => (
-                      <tr
-                        key={item.studentId}
-                        className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                        onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                        onClick={() => setActiveGradingStudentId(item.studentId)}
-                      >
-                        <td style={{
-                          position: 'sticky',
-                          left: 0,
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px 10px',
-                          color: 'var(--text-muted)',
-                          borderBottom: '1px solid var(--border-subtle)',
-                          borderRight: '1px solid var(--border-subtle)'
-                        }}>{idx + 1}</td>
+                    {filteredList.map((item, idx) => {
+                      const metrics = getAttendanceMetrics(item.studentId);
+                      return (
+                        <tr
+                          key={item.studentId}
+                          className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                          onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                          onClick={() => setActiveGradingStudentId(item.studentId)}
+                        >
+                          <td style={{
+                            position: 'sticky',
+                            left: 0,
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 6px',
+                            width: '40px',
+                            minWidth: '40px',
+                            maxWidth: '40px',
+                            textAlign: 'center',
+                            boxSizing: 'border-box',
+                            color: 'var(--text-muted)',
+                            borderBottom: '1px solid var(--border-subtle)',
+                            borderRight: '1px solid var(--border-subtle)'
+                          }}>{idx + 1}</td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '35px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px 10px',
-                          fontWeight: 700,
-                          borderBottom: '1px solid var(--border-subtle)',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
-                        </td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '40px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 10px',
+                            width: '210px',
+                            minWidth: '210px',
+                            maxWidth: '210px',
+                            boxSizing: 'border-box',
+                            fontWeight: 700,
+                            borderBottom: '1px solid var(--border-subtle)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }} title={`${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`}>
+                            {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
+                          </td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '210px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.78rem',
-                          color: 'var(--text-muted)',
-                          borderBottom: '1px solid var(--border-subtle)'
-                        }}>
-                          {item.student.idNumber}
-                        </td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '250px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 6px',
+                            width: '95px',
+                            minWidth: '95px',
+                            maxWidth: '95px',
+                            boxSizing: 'border-box',
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '0.78rem',
+                            color: 'var(--text-muted)',
+                            borderBottom: '1px solid var(--border-subtle)'
+                          }}>
+                            {item.student.idNumber}
+                          </td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '305px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          textAlign: 'center',
-                          fontWeight: 800,
-                          fontFamily: 'var(--font-mono)',
-                          color: '#4f46e5',
-                          borderBottom: '1px solid var(--border-subtle)'
-                        }}>
-                          {item.asistenciaPts}%
-                        </td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '345px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 4px',
+                            width: '75px',
+                            minWidth: '75px',
+                            maxWidth: '75px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            fontFamily: 'var(--font-mono)',
+                            color: '#4f46e5',
+                            borderBottom: '1px solid var(--border-subtle)'
+                          }}>
+                            {metrics.finalAsisPercent}%
+                          </td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '390px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          textAlign: 'center',
-                          color: '#dc2626',
-                          fontWeight: 700,
-                          borderBottom: '1px solid var(--border-subtle)'
-                        }}>{item.unexcusedAbsences}</td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '420px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 2px',
+                            width: '45px',
+                            minWidth: '45px',
+                            maxWidth: '45px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            color: '#dc2626',
+                            fontWeight: 700,
+                            borderBottom: '1px solid var(--border-subtle)'
+                          }}>{metrics.unexcused}</td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '435px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          textAlign: 'center',
-                          color: '#d97706',
-                          fontWeight: 700,
-                          borderBottom: '1px solid var(--border-subtle)'
-                        }}>{item.lessonEscapes}</td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '465px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 2px',
+                            width: '45px',
+                            minWidth: '45px',
+                            maxWidth: '45px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            color: '#d97706',
+                            fontWeight: 700,
+                            borderBottom: '1px solid var(--border-subtle)'
+                          }}>{metrics.escapes}</td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '480px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          textAlign: 'center',
-                          color: '#4f46e5',
-                          fontWeight: 700,
-                          borderBottom: '1px solid var(--border-subtle)'
-                        }}>{item.tardies}</td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '510px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 2px',
+                            width: '45px',
+                            minWidth: '45px',
+                            maxWidth: '45px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            color: '#4f46e5',
+                            fontWeight: 700,
+                            borderBottom: '1px solid var(--border-subtle)'
+                          }}>{metrics.tardies}</td>
 
-                        <td style={{
-                          position: 'sticky',
-                          left: '525px',
-                          zIndex: 15,
-                          background: 'var(--bg-card)',
-                          padding: '8px',
-                          textAlign: 'center',
-                          color: '#16a34a',
-                          fontWeight: 700,
-                          borderBottom: '1px solid var(--border-subtle)',
-                          borderRight: '2px solid var(--border-focus)',
-                          boxShadow: '4px 0 8px rgba(0,0,0,0.12)'
-                        }}>{item.excusedAbsences}</td>
+                          <td style={{
+                            position: 'sticky',
+                            left: '555px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 2px',
+                            width: '45px',
+                            minWidth: '45px',
+                            maxWidth: '45px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            color: '#16a34a',
+                            fontWeight: 700,
+                            borderBottom: '1px solid var(--border-subtle)',
+                            borderRight: '2px solid #6366f1',
+                            boxShadow: '4px 0 10px rgba(0,0,0,0.18)'
+                          }}>{metrics.excused}</td>
 
-                        {sessions.map(sess => {
-                          const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
-                            attendance: 'PRESENT',
-                            cotidianoLevel: 3
-                          };
+                          {attendanceSessionsToDisplay.map(sess => {
+                            const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
+                              attendance: 'PRESENT',
+                              cotidianoLevel: 3,
+                              observation: undefined as string | undefined
+                            };
 
-                          const attOptions = [
-                            { key: 'PRESENT', label: 'P', title: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
-                            { key: 'UNEXCUSED_ABSENCE', label: 'AI', title: 'Ausencia Injustificada', bg: 'var(--badge-absent-bg)', text: 'var(--badge-absent-text)', border: '#dc2626' },
-                            { key: 'TARDY', label: 'T', title: 'Tardía', bg: 'var(--badge-tardy-bg)', text: 'var(--badge-tardy-text)', border: '#4f46e5' },
-                            { key: 'LESSON_ESCAPE', label: 'ESC', title: 'Escape de Lección', bg: 'rgba(245, 158, 11, 0.2)', text: '#d97706', border: '#d97706' },
-                            { key: 'EXCUSED_ABSENCE', label: 'AJ', title: 'Ausencia Justificada', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
-                          ];
+                            const attOptions = [
+                              { key: 'PRESENT', label: 'P', title: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
+                              { key: 'UNEXCUSED_ABSENCE', label: 'AI', title: 'Ausencia Injustificada', bg: 'var(--badge-absent-bg)', text: 'var(--badge-absent-text)', border: '#dc2626' },
+                              { key: 'TARDY', label: 'T', title: 'Tardía', bg: 'var(--badge-tardy-bg)', text: 'var(--badge-tardy-text)', border: '#4f46e5' },
+                              { key: 'LESSON_ESCAPE', label: 'ESC', title: 'Escape de Lección', bg: 'rgba(245, 158, 11, 0.2)', text: '#d97706', border: '#d97706' },
+                              { key: 'EXCUSED_ABSENCE', label: 'AJ', title: 'Ausencia Justificada', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
+                            ];
 
-                          return (
-                            <td key={sess.id} style={{
-                              padding: '6px 8px',
-                              textAlign: 'center',
-                              borderLeft: '1px solid var(--border-subtle)',
-                              borderBottom: '1px solid var(--border-subtle)',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              <div style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
-                                background: 'var(--bg-main)',
-                                padding: '3px 4px',
-                                borderRadius: '8px',
-                                border: '1px solid var(--border-subtle)'
+                            return (
+                              <td key={sess.id} style={{
+                                padding: '6px 8px',
+                                textAlign: 'center',
+                                borderLeft: '1px solid var(--border-subtle)',
+                                borderBottom: '1px solid var(--border-subtle)',
+                                whiteSpace: 'nowrap'
                               }}>
-                                {attOptions.map(opt => {
-                                  const isSelected = det.attendance === opt.key;
-                                  return (
-                                    <button
-                                      key={opt.key}
-                                      type="button"
-                                      onFocus={() => setActiveGradingStudentId(item.studentId)}
-                                      onClick={() => handleUpdateSessionDetail(sess.id, item.studentId, { attendance: opt.key as any })}
-                                      style={{
-                                        background: isSelected ? opt.bg : 'transparent',
-                                        color: isSelected ? opt.text : 'var(--text-muted)',
-                                        border: isSelected ? `1.5px solid ${opt.border}` : '1px solid transparent',
-                                        borderRadius: '5px',
-                                        padding: '3px 6px',
-                                        fontSize: '0.73rem',
-                                        fontWeight: isSelected ? 900 : 600,
-                                        cursor: 'pointer',
-                                        transition: 'all 0.15s ease',
-                                        boxShadow: isSelected ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
-                                      }}
-                                      title={opt.title}
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                                <div style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px',
+                                  background: 'var(--bg-main)',
+                                  padding: '3px 4px',
+                                  borderRadius: '8px',
+                                  border: '1px solid var(--border-subtle)'
+                                }}>
+                                  {attOptions.map(opt => {
+                                    const isSelected = det.attendance === opt.key;
+                                    return (
+                                      <button
+                                        key={opt.key}
+                                        type="button"
+                                        onFocus={() => setActiveGradingStudentId(item.studentId)}
+                                        onClick={() => handleUpdateSessionDetail(sess.id, item.studentId, { attendance: opt.key as any })}
+                                        style={{
+                                          background: isSelected ? opt.bg : 'transparent',
+                                          color: isSelected ? opt.text : 'var(--text-muted)',
+                                          border: isSelected ? `1.5px solid ${opt.border}` : '1px solid transparent',
+                                          borderRadius: '5px',
+                                          padding: '3px 6px',
+                                          fontSize: '0.73rem',
+                                          fontWeight: isSelected ? 900 : 600,
+                                          cursor: 'pointer',
+                                          transition: 'all 0.15s ease',
+                                          boxShadow: isSelected ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
+                                        }}
+                                        title={opt.title}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openStudentObservation(
+                                      sess,
+                                      item.studentId,
+                                      `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                      det.observation
+                                    )}
+                                    style={{
+                                      position: 'relative',
+                                      background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                                      color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                      border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid transparent',
+                                      borderRadius: '5px',
+                                      padding: '3px 5px',
+                                      fontSize: '0.73rem',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'all 0.15s ease'
+                                    }}
+                                    title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar observación para este estudiante'}
+                                  >
+                                    <MessageSquare size={12} />
+                                    {det.observation && (
+                                      <span style={{
+                                        position: 'absolute',
+                                        top: '-2px',
+                                        right: '-2px',
+                                        width: '6px',
+                                        height: '6px',
+                                        borderRadius: '50%',
+                                        background: '#06b6d4',
+                                        boxShadow: '0 0 4px #06b6d4'
+                                      }} />
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                            );
+                          })}
+
+                          {attendanceSessionsToDisplay.length === 0 && (
+                            <td style={{
+                              padding: '12px 16px',
+                              textAlign: 'center',
+                              color: 'var(--text-muted)',
+                              fontStyle: 'italic',
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>
+                              —
                             </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2237,38 +2731,175 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Target size={18} color="#06b6d4" />
-                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>
+                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0 }}>
                       Evaluación de Trabajo Cotidiano por Clase e Indicadores
                     </h3>
                   </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Cada clase evalúa un indicador del planeamiento. Nivel 3 = 100%, Nivel 2 = 50%, Nivel 1 = 25%.
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                    {cotidianoPeriodFilter === 'ANUAL' ? 'Consolidado Anual' : cotidianoPeriodFilter === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'} •
+                    Total Lecciones: <strong>{cotidianoSessionsToDisplay.reduce((acc, s) => acc + (s.lessonsCount || 1), 0)} lecciones</strong> ({cotidianoSessionsToDisplay.length} clases).
+                    Nivel 3 = 100%, Nivel 2 = 50%, Nivel 1 = 25%.
                   </p>
                 </div>
 
-                <button onClick={() => setShowAddSessionModal(true)} className="btn btn-primary btn-sm">
-                  <Plus size={15} />
-                  + Nueva Clase de Cotidiano
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  {/* Filtro de Periodo en Cotidiano (I Periodo, II Periodo o Anual) */}
+                  <div style={{
+                    display: 'flex',
+                    background: 'var(--bg-main)',
+                    padding: '3px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setCotidianoPeriodFilter('I_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: cotidianoPeriodFilter === 'I_PERIODO' ? '#06b6d4' : 'transparent',
+                        color: cotidianoPeriodFilter === 'I_PERIODO' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      I Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCotidianoPeriodFilter('II_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: cotidianoPeriodFilter === 'II_PERIODO' ? '#06b6d4' : 'transparent',
+                        color: cotidianoPeriodFilter === 'II_PERIODO' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      II Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCotidianoPeriodFilter('ANUAL')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: cotidianoPeriodFilter === 'ANUAL' ? '#10b981' : 'transparent',
+                        color: cotidianoPeriodFilter === 'ANUAL' ? '#ffffff' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      Todo el Año (Anual)
+                    </button>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setNewSessionPeriodId(cotidianoPeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
+                      setShowAddSessionModal(true);
+                    }}
+                    className="btn btn-primary btn-sm"
+                  >
+                    <Plus size={15} />
+                    + Nueva Clase de Cotidiano
+                  </button>
+                </div>
               </div>
 
               <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-                  <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card)', zIndex: 10, borderBottom: '2px solid var(--border-subtle)' }}>
+                  <thead style={{ position: 'sticky', top: 0, zIndex: 40, borderBottom: '2px solid var(--border-subtle)' }}>
                     <tr>
-                      <th style={{ padding: '12px 14px', width: '35px' }}>#</th>
-                      <th style={{ padding: '12px 14px', minWidth: '180px' }}>Estudiante</th>
-                      <th style={{ padding: '10px', textAlign: 'center', fontWeight: 800, color: '#06b6d4' }}>
-                        % COTIDIANO ({config.rubrics.find(r => r.key === 'cotidiano')?.percentage || 25}%)
-                      </th>
-                      <th style={{ padding: '10px', textAlign: 'center' }}>Ptos Obtenidos</th>
+                      <th style={{
+                        position: 'sticky',
+                        left: 0,
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '12px 6px',
+                        width: '40px',
+                        minWidth: '40px',
+                        maxWidth: '40px',
+                        textAlign: 'center',
+                        boxSizing: 'border-box',
+                        borderBottom: '2px solid var(--border-subtle)',
+                        borderRight: '1px solid var(--border-subtle)'
+                      }}>#</th>
 
-                      {sessions.map(sess => {
+                      <th style={{
+                        position: 'sticky',
+                        left: '40px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '12px 10px',
+                        width: '210px',
+                        minWidth: '210px',
+                        maxWidth: '210px',
+                        boxSizing: 'border-box',
+                        borderBottom: '2px solid var(--border-subtle)'
+                      }}>Estudiante</th>
+
+                      <th style={{
+                        position: 'sticky',
+                        left: '250px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '10px 8px',
+                        width: '110px',
+                        minWidth: '110px',
+                        maxWidth: '110px',
+                        boxSizing: 'border-box',
+                        textAlign: 'center',
+                        fontWeight: 800,
+                        color: '#06b6d4',
+                        borderBottom: '2px solid var(--border-subtle)'
+                      }}>
+                        % COTIDIANO ({cotWeightValue}%)
+                      </th>
+
+                      <th style={{
+                        position: 'sticky',
+                        left: '360px',
+                        zIndex: 45,
+                        background: 'var(--bg-card-solid)',
+                        backgroundColor: 'var(--bg-card-solid)',
+                        padding: '10px 8px',
+                        width: '105px',
+                        minWidth: '105px',
+                        maxWidth: '105px',
+                        boxSizing: 'border-box',
+                        textAlign: 'center',
+                        borderBottom: '2px solid var(--border-subtle)',
+                        borderRight: '2px solid var(--border-subtle)',
+                        boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
+                      }}>Ptos Obtenidos</th>
+
+                      {cotidianoSessionsToDisplay.map(sess => {
                         const ind = indicators.find(i => i.id === sess.indicatorId);
 
                         return (
-                          <th key={sess.id} style={{ padding: '8px 12px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)', minWidth: '140px' }}>
-                            <div style={{ fontWeight: 800, color: '#4f46e5' }}>{sess.date}</div>
+                          <th key={sess.id} style={{
+                            padding: '8px 12px',
+                            textAlign: 'center',
+                            borderLeft: '1px solid var(--border-subtle)',
+                            minWidth: '140px',
+                            background: 'var(--bg-card)',
+                            borderBottom: '2px solid var(--border-subtle)'
+                          }}>
+                            <div style={{ fontWeight: 800, color: '#4f46e5' }}>{formatDateDMY(sess.date)}</div>
                             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{sess.lessonsCount} Lecciones</div>
                             {ind && (
                               <div className="badge" style={{ background: 'rgba(6, 182, 212, 0.15)', color: '#0891b2', fontSize: '0.68rem', marginTop: '4px' }} title={ind.description}>
@@ -2278,10 +2909,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           </th>
                         );
                       })}
+
+                      {cotidianoSessionsToDisplay.length === 0 && (
+                        <th style={{ padding: '16px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', borderBottom: '2px solid var(--border-subtle)' }}>
+                          No hay clases registradas en {cotidianoPeriodFilter === 'ANUAL' ? 'el año' : cotidianoPeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredList.map((item, idx) => (
+                    {cotidianoStudentsList.map((item, idx) => (
                       <tr
                         key={item.studentId}
                         className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
@@ -2289,53 +2926,160 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                         onClick={() => setActiveGradingStudentId(item.studentId)}
                         style={{ borderBottom: '1px solid var(--border-subtle)' }}
                       >
-                        <td style={{ padding: '8px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                        <td style={{ padding: '8px 14px', fontWeight: 700 }}>
+                        <td style={{
+                          position: 'sticky',
+                          left: 0,
+                          zIndex: 25,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 6px',
+                          width: '40px',
+                          minWidth: '40px',
+                          maxWidth: '40px',
+                          textAlign: 'center',
+                          boxSizing: 'border-box',
+                          color: 'var(--text-muted)',
+                          borderRight: '1px solid var(--border-subtle)'
+                        }}>{idx + 1}</td>
+
+                        <td style={{
+                          position: 'sticky',
+                          left: '40px',
+                          zIndex: 25,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 10px',
+                          width: '210px',
+                          minWidth: '210px',
+                          maxWidth: '210px',
+                          boxSizing: 'border-box',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}>
                           {item.student.firstLastName} {item.student.firstName}
                         </td>
 
-                        <td style={{ padding: '8px', textAlign: 'center', fontWeight: 800, fontFamily: 'var(--font-mono)', color: '#06b6d4', fontSize: '0.9rem' }}>
+                        <td style={{
+                          position: 'sticky',
+                          left: '250px',
+                          zIndex: 25,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px',
+                          width: '110px',
+                          minWidth: '110px',
+                          maxWidth: '110px',
+                          boxSizing: 'border-box',
+                          textAlign: 'center',
+                          fontWeight: 800,
+                          fontFamily: 'var(--font-mono)',
+                          color: '#06b6d4',
+                          fontSize: '0.9rem'
+                        }}>
                           {item.cotidianoPts}%
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'center', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
+
+                        <td style={{
+                          position: 'sticky',
+                          left: '360px',
+                          zIndex: 25,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px',
+                          width: '105px',
+                          minWidth: '105px',
+                          maxWidth: '105px',
+                          boxSizing: 'border-box',
+                          textAlign: 'center',
+                          fontFamily: 'var(--font-mono)',
+                          color: 'var(--text-muted)',
+                          borderRight: '2px solid var(--border-subtle)',
+                          boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
+                        }}>
                           {item.puntosCotidianoObtenidos} / {item.totalLessons}
                         </td>
 
-                        {sessions.map((sess, sessIdx) => {
+                        {cotidianoSessionsToDisplay.map((sess, sessIdx) => {
                           const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
                             attendance: 'PRESENT',
-                            cotidianoLevel: 3
+                            cotidianoLevel: 3,
+                            observation: undefined as string | undefined
                           };
 
                           return (
                             <td key={sess.id} style={{ padding: '6px 8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
-                              <select
-                                data-excel-table="cotidiano"
-                                data-row={idx}
-                                data-col={sessIdx}
-                                onKeyDown={(e) => handleExcelKeyDown(e, idx, sessIdx, filteredList.length, 'cotidiano')}
-                                value={det.cotidianoLevel}
-                                onFocus={() => setActiveGradingStudentId(item.studentId)}
-                                onChange={(e) => handleUpdateSessionDetail(sess.id, item.studentId, { cotidianoLevel: parseInt(e.target.value) as any })}
-                                style={{
-                                  fontSize: '0.75rem',
-                                  padding: '4px 6px',
-                                  borderRadius: '6px',
-                                  border: '1px solid var(--border-subtle)',
-                                  background: 'var(--bg-main)',
-                                  color: det.cotidianoLevel === 3 ? '#16a34a' : det.cotidianoLevel === 2 ? '#d97706' : det.cotidianoLevel === 1 ? '#dc2626' : 'var(--text-muted)',
-                                  fontWeight: 700,
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                <option value={3}>Nivel 3 (Avanzado 1.0)</option>
-                                <option value={2}>Nivel 2 (Intermedio 0.5)</option>
-                                <option value={1}>Nivel 1 (Inicial 0.25)</option>
-                                <option value={0}>0 (Ausente / No eval)</option>
-                              </select>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                                <select
+                                  data-excel-table="cotidiano"
+                                  data-row={idx}
+                                  data-col={sessIdx}
+                                  onKeyDown={(e) => handleExcelKeyDown(e, idx, sessIdx, cotidianoStudentsList.length, 'cotidiano')}
+                                  value={det.cotidianoLevel}
+                                  onFocus={() => setActiveGradingStudentId(item.studentId)}
+                                  onChange={(e) => handleUpdateSessionDetail(sess.id, item.studentId, { cotidianoLevel: parseInt(e.target.value) as any })}
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    padding: '4px 6px',
+                                    borderRadius: '6px',
+                                    border: '1px solid var(--border-subtle)',
+                                    background: 'var(--bg-main)',
+                                    color: det.cotidianoLevel === 3 ? '#16a34a' : det.cotidianoLevel === 2 ? '#d97706' : det.cotidianoLevel === 1 ? '#dc2626' : 'var(--text-muted)',
+                                    fontWeight: 700,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  <option value={3}>Nivel 3 (Avanzado 1.0)</option>
+                                  <option value={2}>Nivel 2 (Intermedio 0.5)</option>
+                                  <option value={1}>Nivel 1 (Inicial 0.25)</option>
+                                  <option value={0}>0 (Ausente / No eval)</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => openStudentObservation(
+                                    sess,
+                                    item.studentId,
+                                    `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                    det.observation
+                                  )}
+                                  style={{
+                                    position: 'relative',
+                                    background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                                    color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                    border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-subtle)',
+                                    borderRadius: '6px',
+                                    padding: '5px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    transition: 'all 0.15s ease'
+                                  }}
+                                  title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar nota de clase para este estudiante'}
+                                >
+                                  <MessageSquare size={13} />
+                                  {det.observation && (
+                                    <span style={{
+                                      position: 'absolute',
+                                      top: '-2px',
+                                      right: '-2px',
+                                      width: '6px',
+                                      height: '6px',
+                                      borderRadius: '50%',
+                                      background: '#06b6d4',
+                                      boxShadow: '0 0 4px #06b6d4'
+                                    }} />
+                                  )}
+                                </button>
+                              </div>
                             </td>
                           );
                         })}
+
+                        {cotidianoSessionsToDisplay.length === 0 && (
+                          <td style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)' }}>-</td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -2397,7 +3141,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                   <button
                     onClick={() => {
-                      setNewItemTitle(`Tarea ${(config.taskDefinitions || []).length + 1}`);
+                      setNewItemTitle(`Tarea ${activeTaskDefinitions.length + 1}`);
                       setNewItemPercentage(Math.max(1, tareasMaxWeight - tareasCurrentSum));
                       setNewItemTotalPoints(100);
                       setShowAddItemModal('TAREA');
@@ -2411,10 +3155,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
               </div>
 
-              {(config.taskDefinitions || []).length === 0 ? (
+              {activeTaskDefinitions.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '12px', border: '1px dashed var(--border-subtle)' }}>
                   <CheckSquare size={32} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-                  <div style={{ fontWeight: 700 }}>No hay tareas registradas</div>
+                  <div style={{ fontWeight: 700 }}>No hay tareas registradas en el {selectedPeriod === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}</div>
                   <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>Tienes los {tareasMaxWeight}% del rubro disponibles. Haz clic en "+ Nueva Tarea" para crear una.</div>
                 </div>
               ) : (
@@ -2424,7 +3168,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       <tr>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px', minWidth: '180px' }}>Estudiante</th>
-                        {(config.taskDefinitions || []).map(t => (
+                        {activeTaskDefinitions.map(t => (
                           <th key={t.id} style={{ padding: '10px', textAlign: 'center', minWidth: '130px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                               <span style={{ fontWeight: 700 }}>{t.title}</span>
@@ -2458,8 +3202,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             {item.student.firstLastName} {item.student.firstName}
                           </td>
 
-                          {(config.taskDefinitions || []).map((t, tIdx) => {
-                            const tg = taskGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.taskId === t.id || g.taskNumber === t.number));
+                          {activeTaskDefinitions.map((t, tIdx) => {
+                            const tg = taskGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.taskId === t.id || g.taskNumber === t.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
                             const pctVal = tg ? tg.percentageEarned : 0;
                             const totalPts = t.totalPoints || 100;
                             const ptsVal = tg && tg.pointsEarned !== undefined ? tg.pointsEarned : Number(((pctVal / t.percentage) * totalPts).toFixed(1));
@@ -2584,7 +3328,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                   <button
                     onClick={() => {
-                      setNewItemTitle(`Evaluación ${(config.examDefinitions || []).length + 1}`);
+                      setNewItemTitle(`Evaluación ${activeExamDefinitions.length + 1}`);
                       setNewItemPercentage(Math.max(1, evaluacionesMaxWeight - evaluacionesCurrentSum));
                       setNewItemTotalPoints(100);
                       setShowAddItemModal('EVALUACION');
@@ -2598,10 +3342,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
               </div>
 
-              {(config.examDefinitions || []).length === 0 ? (
+              {activeExamDefinitions.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '12px', border: '1px dashed var(--border-subtle)' }}>
                   <FileText size={32} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-                  <div style={{ fontWeight: 700 }}>No hay evaluaciones registradas</div>
+                  <div style={{ fontWeight: 700 }}>No hay evaluaciones registradas en el {selectedPeriod === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}</div>
                   <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>Tienes los {evaluacionesMaxWeight}% disponibles. Haz clic en "+ Nueva Evaluación" para crear una.</div>
                 </div>
               ) : (
@@ -2611,7 +3355,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       <tr>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px', minWidth: '180px' }}>Estudiante</th>
-                        {(config.examDefinitions || []).map(e => (
+                        {activeExamDefinitions.map(e => (
                           <th key={e.id} style={{ padding: '10px', textAlign: 'center', minWidth: '140px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                               <span style={{ fontWeight: 700 }}>{e.title}</span>
@@ -2645,8 +3389,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             {item.student.firstLastName} {item.student.firstName}
                           </td>
 
-                          {(config.examDefinitions || []).map((e, eIdx) => {
-                            const eg = examGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.examId === e.id || g.examNumber === e.number));
+                          {activeExamDefinitions.map((e, eIdx) => {
+                            const eg = examGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.examId === e.id || g.examNumber === e.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
                             const pctVal = eg ? eg.percentageEarned : 0;
                             const totalPts = e.totalPoints || 100;
                             const ptsVal = eg && eg.pointsEarned !== undefined ? eg.pointsEarned : Number(((pctVal / e.percentage) * totalPts).toFixed(1));
@@ -2746,7 +3490,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                   <button
                     onClick={() => {
-                      setNewItemTitle(`Proyecto ${(config.projectDefinitions || []).length + 1}`);
+                      setNewItemTitle(`Proyecto ${activeProjectDefinitions.length + 1}`);
                       setNewItemPercentage(Math.max(1, proyectosMaxWeight - proyectosCurrentSum));
                       setNewItemTotalPoints(100);
                       setShowAddItemModal('PROYECTO');
@@ -2760,10 +3504,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
               </div>
 
-              {(config.projectDefinitions || []).length === 0 ? (
+              {activeProjectDefinitions.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '12px', border: '1px dashed var(--border-subtle)' }}>
                   <FolderGit2 size={32} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-                  <div style={{ fontWeight: 700 }}>No hay proyectos registrados</div>
+                  <div style={{ fontWeight: 700 }}>No hay proyectos registrados en el {selectedPeriod === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}</div>
                   <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>Tienes los {proyectosMaxWeight}% del rubro disponibles.</div>
                 </div>
               ) : (
@@ -2773,7 +3517,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       <tr>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px', minWidth: '180px' }}>Estudiante</th>
-                        {(config.projectDefinitions || []).map(p => (
+                        {activeProjectDefinitions.map(p => (
                           <th key={p.id} style={{ padding: '10px', textAlign: 'center', minWidth: '140px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                               <span style={{ fontWeight: 700 }}>{p.title}</span>
@@ -2805,8 +3549,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             {item.student.firstLastName} {item.student.firstName}
                           </td>
 
-                          {(config.projectDefinitions || []).map((p, pIdx) => {
-                            const pg = projectGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.projectId === p.id || g.projectNumber === p.number));
+                          {activeProjectDefinitions.map((p, pIdx) => {
+                            const pg = projectGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.projectId === p.id || g.projectNumber === p.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
                             const pctVal = pg ? pg.percentageEarned : 0;
                             const totalPts = p.totalPoints || 100;
                             const ptsVal = pg && pg.pointsEarned !== undefined ? pg.pointsEarned : Number(((pctVal / p.percentage) * totalPts).toFixed(1));
@@ -2978,7 +3722,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               TAB 9: EXPEDIENTE INDIVIDUAL CON REPORTE Y FILTRADO POR RUBRO
              ======================================================== */}
           {activeTab === 'INDIVIDUAL' && selectedStudentComputed && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 280px) 1fr', gap: '20px' }}>
+            <div className="individual-dossier-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 280px) 1fr', gap: '20px' }}>
               {/* Selector de Estudiante */}
               <div className="glass-panel no-print" style={{ padding: '16px', maxHeight: '78vh', overflowY: 'auto' }}>
                 <h4 style={{ fontSize: '0.9rem', fontWeight: 800, marginBottom: '12px' }}>
@@ -3016,7 +3760,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               </div>
 
               {/* Dossier y Reporte del Estudiante */}
-              <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div ref={dossierPrintRef} className="glass-panel dossier-print-container" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 {/* Header del Expediente */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
                   <div>
@@ -3047,12 +3791,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       Exportar Excel
                     </button>
                     <button
-                      onClick={() => window.print()}
+                      onClick={handleDownloadDossierPDF}
+                      disabled={isDownloadingDossier}
                       className="btn btn-primary btn-sm no-print"
-                      title="Imprimir boleta o guardar en PDF"
+                      style={{
+                        background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                        border: 'none',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        cursor: isDownloadingDossier ? 'not-allowed' : 'pointer'
+                      }}
+                      title="Descargar boleta individual en formato PDF directamente a tu dispositivo"
+                    >
+                      {isDownloadingDossier ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                      {isDownloadingDossier ? 'Generando PDF...' : 'Descargar PDF'}
+                    </button>
+                    <button
+                      onClick={handlePrintDossier}
+                      className="btn btn-secondary btn-sm no-print"
+                      title="Imprimir boleta desde el navegador"
                     >
                       <Printer size={14} />
-                      Imprimir Boleta / PDF
+                      Imprimir
                     </button>
 
                     <div style={{ textAlign: 'right', marginLeft: '12px' }}>
@@ -3372,8 +4132,97 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       </div>
 
                       <div style={{ marginTop: '12px', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: '1.4' }}>
-                        * <strong>Reglamento oficial MEP</strong>: Las ausencias justificadas (AJ) no rebajan puntaje. La pérdida de porcentaje se calcula como: Rebajo = {( (config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5) - selectedStudentComputed.asistenciaPts ).toFixed(2)}%.
+                        * <strong>Reglamento oficial MEP</strong>: Las ausencias justificadas (AJ) no rebajan puntaje. La pérdida de porcentaje se calcula como: Rebajo = {((config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5) - selectedStudentComputed.asistenciaPts).toFixed(2)}%.
                       </div>
+                    </div>
+
+                    {/* BITÁCORA DE OBSERVACIONES PEDAGÓGICAS DE CLASE */}
+                    <div style={{
+                      marginTop: '20px',
+                      background: 'var(--bg-main)',
+                      borderRadius: '12px',
+                      border: '1px solid var(--border-subtle)',
+                      padding: '16px'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                        <h4 style={{ fontSize: '0.95rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-main)' }}>
+                          <MessageSquare size={16} color="#0891b2" />
+                          Bitácora de Observaciones Pedagógicas y de Clase:
+                        </h4>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          {sessions.filter(s => {
+                            const d = sessionDetails.find(dt => dt.sessionId === s.id && dt.studentId === selectedStudentId);
+                            return d && d.observation && d.observation.trim().length > 0;
+                          }).length} observación(es) registrada(s)
+                        </span>
+                      </div>
+
+                      {(() => {
+                        const studentObsSessions = sessions
+                          .map(s => {
+                            const d = sessionDetails.find(dt => dt.sessionId === s.id && dt.studentId === selectedStudentId);
+                            return {
+                              session: s,
+                              detail: d,
+                              observation: d?.observation?.trim() || ''
+                            };
+                          })
+                          .filter(item => item.observation.length > 0)
+                          .sort((a, b) => b.session.date.localeCompare(a.session.date));
+
+                        if (studentObsSessions.length === 0) {
+                          return (
+                            <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem', background: 'var(--bg-card)', borderRadius: '8px', border: '1px dashed var(--border-subtle)' }}>
+                              No hay observaciones de clase registradas para este estudiante en el periodo.
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            {studentObsSessions.map(item => {
+                              const ind = indicators.find(i => i.id === item.session.indicatorId);
+                              return (
+                                <div key={item.session.id} style={{
+                                  background: 'var(--bg-card)',
+                                  border: '1px solid var(--border-subtle)',
+                                  borderLeft: '4px solid #06b6d4',
+                                  borderRadius: '8px',
+                                  padding: '10px 14px'
+                                }}>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', flexWrap: 'wrap', gap: '6px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                      <span style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-main)' }}>
+                                        📅 {formatDateDMY(item.session.date)}
+                                      </span>
+                                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                        ({item.session.lessonsCount} lecc.)
+                                      </span>
+                                      {item.detail?.cotidianoLevel !== undefined && (
+                                        <span className="badge" style={{
+                                          fontSize: '0.7rem',
+                                          background: item.detail.cotidianoLevel === 3 ? 'rgba(16, 185, 129, 0.12)' : item.detail.cotidianoLevel === 2 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                                          color: item.detail.cotidianoLevel === 3 ? '#16a34a' : item.detail.cotidianoLevel === 2 ? '#d97706' : '#dc2626'
+                                        }}>
+                                          Cotidiano Nivel {item.detail.cotidianoLevel}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {ind && (
+                                      <span style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 600 }}>
+                                        {ind.code} ({ind.skillArea})
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: '1.45', whiteSpace: 'pre-wrap' }}>
+                                    {item.observation}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -3392,6 +4241,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           <th style={{ padding: '8px' }}>Lecciones</th>
                           <th style={{ padding: '8px' }}>Estado Asistencia</th>
                           <th style={{ padding: '8px' }}>Tema Impartido</th>
+                          <th style={{ padding: '8px' }}>Observación de Clase</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -3401,7 +4251,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                           return (
                             <tr key={sess.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                              <td style={{ padding: '8px', fontWeight: 700 }}>{sess.date}</td>
+                              <td style={{ padding: '8px', fontWeight: 700 }}>{formatDateDMY(sess.date)}</td>
                               <td style={{ padding: '8px' }}>{sess.lessonsCount} lecciones</td>
                               <td style={{ padding: '8px' }}>
                                 <span className="badge" style={{
@@ -3412,6 +4262,15 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                 </span>
                               </td>
                               <td style={{ padding: '8px', color: 'var(--text-muted)' }}>{sess.topic || 'Clase regular'}</td>
+                              <td style={{ padding: '8px', fontSize: '0.8rem' }}>
+                                {det?.observation ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(6, 182, 212, 0.1)', color: '#0891b2', padding: '3px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                                    💬 {det.observation}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)' }}>—</span>
+                                )}
+                              </td>
                             </tr>
                           );
                         })}
@@ -3435,6 +4294,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           <th style={{ padding: '8px' }}>Indicador de Planeamiento</th>
                           <th style={{ padding: '8px', textAlign: 'center' }}>Nivel de Desempeño</th>
                           <th style={{ padding: '8px', textAlign: 'center' }}>Puntos Ganados</th>
+                          <th style={{ padding: '8px' }}>Observación de Clase</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -3447,7 +4307,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                           return (
                             <tr key={sess.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                              <td style={{ padding: '8px', fontWeight: 700 }}>{sess.date}</td>
+                              <td style={{ padding: '8px', fontWeight: 700 }}>{formatDateDMY(sess.date)}</td>
                               <td style={{ padding: '8px' }}>{sess.lessonsCount} lecciones</td>
                               <td style={{ padding: '8px' }}>
                                 {ind ? (
@@ -3468,6 +4328,15 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                               </td>
                               <td style={{ padding: '8px', textAlign: 'center', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
                                 {ptsGained} pts
+                              </td>
+                              <td style={{ padding: '8px', fontSize: '0.8rem' }}>
+                                {det?.observation ? (
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'rgba(6, 182, 212, 0.1)', color: '#0891b2', padding: '3px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                                    💬 {det.observation}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)' }}>—</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -3592,7 +4461,6 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           )}
         </div>
       </div>
-    )}
 
       {/* ========================================================
           MODALES DE APOYO
@@ -3692,6 +4560,20 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
               Se agregará la fecha con el número de lecciones y su indicador de planeamiento asociado.
             </p>
+
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                Periodo Lectivo:
+              </label>
+              <select
+                value={newSessionPeriodId}
+                onChange={(e) => setNewSessionPeriodId(e.target.value as 'I_PERIODO' | 'II_PERIODO')}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '0.85rem', fontWeight: 700 }}
+              >
+                <option value="I_PERIODO">I Periodo</option>
+                <option value="II_PERIODO">II Periodo</option>
+              </select>
+            </div>
 
             <div>
               <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
@@ -4030,8 +4912,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           group={group}
           subject={subject}
           teacherName={teacherName}
-          periodId={selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'I_PERIODO' : selectedPeriod}
+          periodId={selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'II_PERIODO' : selectedPeriod}
           periodName={selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'Consolidado Anual' : selectedPeriod === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}
+          selectedPeriodMode={selectedPeriod}
           students={students}
           config={config}
           sessions={sessions}
@@ -4043,6 +4926,500 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           initialStudentId={selectedStudentId}
           onClose={() => setShowPDFReportModal(false)}
         />
+      )}
+
+      {/* Modal para generar Reporte Oficial de Asistencia y Ausencias en PDF */}
+      {showAttendancePDFModal && (
+        <AttendancePDFReportModal
+          institutionName={institutionName}
+          group={group}
+          subject={subject}
+          teacherName={teacherName}
+          periodName={attendancePeriodFilter === 'ANUAL' ? 'Consolidado Anual' : attendancePeriodFilter === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}
+          students={students}
+          config={config}
+          sessions={sessions}
+          sessionDetails={sessionDetails}
+          initialStudentId={selectedStudentId}
+          onClose={() => setShowAttendancePDFModal(false)}
+        />
+      )}
+
+      {/* Modal para exportar Reporte Oficial SEA / Plataformas MEP */}
+      {showSeaReportModal && (
+        <SeaReportModal
+          isOpen={showSeaReportModal}
+          onClose={() => setShowSeaReportModal(false)}
+          institutionName={institutionName}
+          group={group}
+          subject={subject}
+          teacherName={teacherName}
+          records={annualConsolidatedStudents.map(a => {
+            const g1 = p1Students.find(p => p.studentId === a.studentId);
+            const g2 = p2Students.find(p => p.studentId === a.studentId);
+            const totalExcused = (g1?.excusedAbsences || 0) + (g2?.excusedAbsences || 0);
+            const totalUnexcused = (g1?.unexcusedAbsences || 0) + (g2?.unexcusedAbsences || 0);
+
+            return {
+              student: a.student,
+              period1Grade: a.period1Grade,
+              period2Grade: a.period2Grade,
+              annualAverage: a.annualAverage,
+              annualCondition: a.annualCondition,
+              convocatoria1: a.convocatoria1,
+              convocatoria2: a.convocatoria2,
+              finalCondition: a.finalCondition,
+              faltasJustificadas: totalExcused,
+              faltasInjustificadas: totalUnexcused
+            };
+          })}
+        />
+      )}
+
+      {/* Modal para Exportar Ausencias / Asistencia en Excel */}
+      {showExportAttendanceModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.65)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '16px'
+        }}>
+          <div className="glass-panel" style={{
+            width: '100%',
+            maxWidth: '520px',
+            background: 'var(--bg-main)',
+            borderRadius: '16px',
+            border: '1px solid var(--border-subtle)',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column'
+          }}>
+            {/* Header */}
+            <div style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'var(--bg-surface)'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  background: 'rgba(16, 185, 129, 0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#10b981'
+                }}>
+                  <FileSpreadsheet size={20} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Exportar Registro de Ausencias</h3>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                    Sección {group.sectionCode} • {subject.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowExportAttendanceModal(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Opciones */}
+            <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {/* Opción 1: Reporte Grupal */}
+              <div style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '12px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>1. Reporte Grupal de la Sección</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Nómina completa ({students.length} estudiantes) con % asistencia, desglose de ausencias (AI, ESC, T, AJ) y fecha por fecha.
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    handleExportAttendanceGroupExcel();
+                    setShowExportAttendanceModal(false);
+                  }}
+                  className="btn btn-primary"
+                  style={{
+                    background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    fontWeight: 700,
+                    width: '100%',
+                    padding: '9px'
+                  }}
+                >
+                  <Download size={15} />
+                  Descargar Reporte Grupal (.xlsx)
+                </button>
+              </div>
+
+              {/* Opción 2: Reporte Individual */}
+              <div style={{
+                background: 'var(--bg-card)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '12px',
+                padding: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px'
+              }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>2. Reporte Individual por Estudiante</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Expediente detallado de asistencia y ausencias de un estudiante específico.
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px', color: 'var(--text-muted)' }}>
+                    Seleccione un Estudiante:
+                  </label>
+                  <select
+                    value={exportAttendanceSelectedStudentId || students[0]?.id || ''}
+                    onChange={(e) => setExportAttendanceSelectedStudentId(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-main)',
+                      color: 'var(--text-main)',
+                      fontSize: '0.85rem'
+                    }}
+                  >
+                    {students.map((st, i) => (
+                      <option key={st.id} value={st.id}>
+                        {i + 1}. {st.firstLastName} {st.secondLastName} {st.firstName} ({st.idNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  onClick={() => {
+                    handleExportAttendanceSingleStudentExcel();
+                    setShowExportAttendanceModal(false);
+                  }}
+                  className="btn btn-secondary"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    fontWeight: 700,
+                    width: '100%',
+                    padding: '9px',
+                    borderColor: '#10b981',
+                    color: '#10b981'
+                  }}
+                >
+                  <Download size={15} />
+                  Descargar Ficha Individual (.xlsx)
+                </button>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', background: 'var(--bg-surface)' }}>
+              <button
+                type="button"
+                onClick={() => setShowExportAttendanceModal(false)}
+                className="btn btn-secondary btn-sm"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Impresión Masiva de Boletines */}
+      {showBatchBulletinsModal && (
+        <BatchBulletinsModal
+          institutionName={institutionName}
+          group={group}
+          subject={subject}
+          teacherName={teacherName}
+          students={students}
+          allSubjects={[subject]}
+          allAssignments={[assignment]}
+          allConfigs={[config]}
+          allSessions={sessions}
+          allSessionDetails={sessionDetails}
+          allTaskGrades={taskGrades}
+          allExamGrades={examGrades}
+          allProjectGrades={projectGrades}
+          allPortfolioGrades={portfolioGrades}
+          onClose={() => setShowBatchBulletinsModal(false)}
+        />
+      )}
+
+      {/* Modal de Faltas y Boletas de Conducta MEP */}
+      {conductModalStudent && (
+        <ConductIncidentsModal
+          student={conductModalStudent}
+          group={group}
+          currentSubject={subject}
+          institutionName={institutionName}
+          onClose={() => setConductModalStudent(null)}
+          onDataChanged={onDataChanged}
+        />
+      )}
+
+      {/* Modal de Observaciones de Clase por Estudiante */}
+      {studentObservationModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(0, 0, 0, 0.55)',
+          backdropFilter: 'blur(4px)',
+          zIndex: 9999,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px'
+        }}>
+          <div className="glass-panel" style={{
+            background: 'var(--bg-card-solid)',
+            borderRadius: '16px',
+            maxWidth: '540px',
+            width: '100%',
+            boxShadow: '0 20px 45px rgba(0,0,0,0.3)',
+            border: '1px solid var(--border-subtle)',
+            overflow: 'hidden'
+          }}>
+            {/* Header */}
+            <div style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              background: 'var(--bg-surface)'
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                  <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '8px',
+                    background: 'rgba(6, 182, 212, 0.15)',
+                    color: '#0891b2'
+                  }}>
+                    <MessageSquare size={16} />
+                  </span>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
+                    Observación de Clase
+                  </h3>
+                </div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '2px' }}>
+                  {studentObservationModal.studentName}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  📅 Fecha: <strong>{formatDateDMY(studentObservationModal.sessionDate)}</strong> ({studentObservationModal.lessonsCount} lecciones)
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStudentObservationModal(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  borderRadius: '6px'
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '20px' }}>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
+                Frases rápidas (haz clic para agregar a la nota):
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '16px' }}>
+                {[
+                  '⭐ Excelente participación y trabajo',
+                  '⚠️ Trabajo incompleto durante la clase',
+                  '📓 No presentó cuaderno o material',
+                  '🔔 Llamada de atención / Distraído(a)',
+                  '💡 Requiere refuerzo en el indicador',
+                  '♿ Adecuación curricular aplicada',
+                  '🏥 Indisposición médica / permiso de salida',
+                  '⏱️ Llegada tardía justificada'
+                ].map(tag => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      setCurrentObservationText(prev => {
+                        const trimmed = prev.trim();
+                        if (!trimmed) return tag;
+                        if (trimmed.includes(tag)) return trimmed;
+                        return `${trimmed}. ${tag}`;
+                      });
+                    }}
+                    style={{
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border-subtle)',
+                      background: currentObservationText.includes(tag) ? 'rgba(6, 182, 212, 0.15)' : 'var(--bg-main)',
+                      color: currentObservationText.includes(tag) ? '#0891b2' : 'var(--text-main)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                Detalle u observación escrita:
+              </label>
+              <textarea
+                rows={4}
+                value={currentObservationText}
+                onChange={(e) => setCurrentObservationText(e.target.value)}
+                placeholder="Escriba aquí los detalles cualitativos del desempeño, trabajo en clase, conducta o justificación del estudiante..."
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-main)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.85rem',
+                  lineHeight: '1.45',
+                  boxSizing: 'border-box',
+                  resize: 'vertical'
+                }}
+                autoFocus
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                  Visible en la bitácora del estudiante y su expediente individual.
+                </span>
+                {currentObservationText && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentObservationText('')}
+                    style={{
+                      fontSize: '0.72rem',
+                      color: 'var(--text-muted)',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      textDecoration: 'underline'
+                    }}
+                  >
+                    Limpiar texto
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div style={{
+              padding: '14px 20px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: 'var(--bg-surface)'
+            }}>
+              {studentObservationModal.initialObservation ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleUpdateSessionDetail(studentObservationModal.sessionId, studentObservationModal.studentId, { observation: '' });
+                    setStudentObservationModal(null);
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '0.8rem',
+                    color: '#dc2626',
+                    background: 'rgba(220, 38, 38, 0.08)',
+                    border: '1px solid rgba(220, 38, 38, 0.25)',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <Trash2 size={13} />
+                  Eliminar nota
+                </button>
+              ) : <div />}
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setStudentObservationModal(null)}
+                  className="btn btn-secondary btn-sm"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleUpdateSessionDetail(studentObservationModal.sessionId, studentObservationModal.studentId, { observation: currentObservationText.trim() });
+                    setStudentObservationModal(null);
+                  }}
+                  className="btn btn-primary btn-sm"
+                  style={{
+                    background: 'linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)',
+                    border: 'none',
+                    color: '#ffffff',
+                    fontWeight: 700
+                  }}
+                >
+                  Guardar Observación
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal Personalizado de Confirmación */}

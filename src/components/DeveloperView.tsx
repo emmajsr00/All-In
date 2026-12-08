@@ -37,6 +37,8 @@ interface DeveloperViewProps {
   allUsers: User[];
   groups: Group[];
   students: Student[];
+  activeTab?: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS';
+  onChangeTab?: (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS') => void;
   onSelectInstitution: (institutionId: string) => void;
   onDataChanged: () => void;
 }
@@ -46,10 +48,17 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
   allUsers,
   groups,
   students,
+  activeTab: controlledTab,
+  onChangeTab,
   onSelectInstitution,
   onDataChanged
 }) => {
-  const [activeTab, setActiveTab] = useState<'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS'>('INSTITUTIONS');
+  const [internalTab, setInternalTab] = useState<'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS'>('INSTITUTIONS');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS') => {
+    setInternalTab(tab);
+    if (onChangeTab) onChangeTab(tab);
+  };
   const [directInstitutionId, setDirectInstitutionId] = useState<string>(allInstitutions[0]?.id || '');
 
   // Helper para leer archivos de imagen a Base64
@@ -392,135 +401,32 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
         </div>
       </div>
 
-      {/* Submenú / Menú Desplegable Superior de Gestión */}
+      {/* Barra Contextual Rápida del Módulo Activo (Menú principal está en la barra lateral) */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexWrap: 'wrap',
-        gap: '14px',
-        padding: '12px 18px',
-        borderRadius: '16px',
+        gap: '12px',
+        padding: '10px 16px',
+        borderRadius: '14px',
         background: 'var(--bg-card)',
         border: '1px solid var(--border-subtle)',
-        boxShadow: '0 4px 16px rgba(0,0,0,0.03)'
+        boxShadow: '0 2px 10px rgba(0,0,0,0.02)'
       }}>
-        {/* Menú Desplegable Superior y Pestañas */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          {/* Menú Desplegable Principal de Módulos */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-surface)',
-            padding: '5px 10px',
-            borderRadius: '12px',
-            border: '1px solid rgba(124, 58, 237, 0.3)'
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            Sección Activa:
+          </span>
+          <span className="badge" style={{
+            background: activeTab === 'INSTITUTIONS' ? 'rgba(124, 58, 237, 0.14)' : activeTab === 'USERS' ? 'rgba(79, 70, 229, 0.14)' : 'rgba(5, 150, 105, 0.14)',
+            color: activeTab === 'INSTITUTIONS' ? '#7c3aed' : activeTab === 'USERS' ? '#4f46e5' : '#059669',
+            fontWeight: 800,
+            fontSize: '0.8rem',
+            padding: '4px 10px'
           }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Layers size={16} color="#7c3aed" />
-              <span>Módulo:</span>
-            </span>
-            <select
-              value={activeTab}
-              onChange={e => setActiveTab(e.target.value as any)}
-              className="input-field"
-              style={{
-                padding: '6px 10px',
-                fontSize: '0.82rem',
-                fontWeight: 700,
-                borderRadius: '8px',
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
-                color: 'var(--text-main)'
-              }}
-            >
-              <option value="INSTITUTIONS">🏢 Instituciones Educativas ({allInstitutions.length})</option>
-              <option value="USERS">👥 Personal & Usuarios ({allUsers.length})</option>
-              <option value="MEMBERSHIPS">🛡️ Control de Membresías ({allUsers.filter(u => u.membershipStatus === 'ACTIVE' || !u.membershipStatus).length} Activas)</option>
-            </select>
-          </div>
-
-          {/* Accesos rápidos tipo Pill Buttons */}
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => setActiveTab('INSTITUTIONS')}
-              className={`btn ${activeTab === 'INSTITUTIONS' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 700,
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.8rem'
-              }}
-            >
-              <Building2 size={15} />
-              <span>Instituciones</span>
-              <span style={{
-                background: activeTab === 'INSTITUTIONS' ? 'rgba(255,255,255,0.25)' : 'var(--bg-surface)',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '0.7rem'
-              }}>
-                {allInstitutions.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('USERS')}
-              className={`btn ${activeTab === 'USERS' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 700,
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.8rem'
-              }}
-            >
-              <Users size={15} />
-              <span>Usuarios</span>
-              <span style={{
-                background: activeTab === 'USERS' ? 'rgba(255,255,255,0.25)' : 'var(--bg-surface)',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '0.7rem'
-              }}>
-                {allUsers.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('MEMBERSHIPS')}
-              className={`btn ${activeTab === 'MEMBERSHIPS' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 700,
-                padding: '6px 12px',
-                borderRadius: '10px',
-                fontSize: '0.8rem'
-              }}
-            >
-              <ShieldCheck size={15} />
-              <span>Membresías</span>
-              <span style={{
-                background: activeTab === 'MEMBERSHIPS' ? 'rgba(255,255,255,0.25)' : 'rgba(16, 185, 129, 0.15)',
-                color: activeTab === 'MEMBERSHIPS' ? 'white' : '#059669',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '0.7rem',
-                fontWeight: 800
-              }}>
-                {allUsers.filter(u => u.membershipStatus === 'ACTIVE' || !u.membershipStatus).length} Activas
-              </span>
-            </button>
-          </div>
+            {activeTab === 'INSTITUTIONS' ? '🏢 Instituciones Educativas' : activeTab === 'USERS' ? '👥 Personal & Usuarios' : '🛡️ Control de Membresías'}
+          </span>
         </div>
 
         {/* Acceso Rápido para Administrar Institución en Vivo */}
@@ -528,19 +434,16 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
           display: 'flex',
           alignItems: 'center',
           gap: '8px',
-          background: 'var(--bg-surface)',
-          padding: '4px 8px 4px 12px',
-          borderRadius: '12px',
-          border: '1px solid var(--border-subtle)'
+          flexWrap: 'wrap'
         }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-            Administrar Institución:
+          <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            Acceso Rápido:
           </span>
           <select
             value={directInstitutionId}
             onChange={e => setDirectInstitutionId(e.target.value)}
             className="input-field"
-            style={{ padding: '6px 10px', fontSize: '0.78rem', fontWeight: 600, minWidth: '170px' }}
+            style={{ padding: '6px 10px', fontSize: '0.8rem', fontWeight: 600, minWidth: '185px' }}
           >
             {allInstitutions.map(inst => (
               <option key={inst.id} value={inst.id}>{inst.name}</option>
@@ -555,12 +458,12 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
               alignItems: 'center',
               gap: '6px',
               fontSize: '0.78rem',
-              padding: '6px 12px',
+              padding: '7px 12px',
               background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'
             }}
             title="Entrar a administrar esta institución en vivo"
           >
-            <span>Acceder</span>
+            <span>Administrar</span>
             <ExternalLink size={13} />
           </button>
         </div>

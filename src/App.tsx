@@ -27,24 +27,46 @@ import { LoginView } from './components/LoginView';
 import { DeveloperView } from './components/DeveloperView';
 import { TeacherInstitutionHub } from './components/TeacherInstitutionHub';
 import { TeacherSidebar, TeacherTab } from './components/TeacherSidebar';
+import { AdminSidebar, DirectorTab, DeveloperTab } from './components/AdminSidebar';
 
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    return localStorage.getItem('allin_theme') === 'dark';
+  });
 
   // Auth State
   const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
     return localStorage.getItem('allin_auth_user_id');
   });
-  const [isDeveloperPanelActive, setIsDeveloperPanelActive] = useState<boolean>(true);
-  const [selectedDevInstitutionId, setSelectedDevInstitutionId] = useState<string | null>(null);
+  const [isDeveloperPanelActive, setIsDeveloperPanelActive] = useState<boolean>(() => {
+    const saved = localStorage.getItem('allin_nav_dev_panel');
+    return saved !== null ? saved === 'true' : true;
+  });
+  const [selectedDevInstitutionId, setSelectedDevInstitutionId] = useState<string | null>(() => {
+    return localStorage.getItem('allin_nav_dev_inst_id');
+  });
 
   // Teacher Workspace State (Sede elegida al entrar y pestaña activa)
   const [teacherSelectedInstitutionId, setTeacherSelectedInstitutionId] = useState<string | null>(() => {
-    return sessionStorage.getItem('allin_teacher_active_inst_id');
+    return localStorage.getItem('allin_teacher_active_inst_id') || sessionStorage.getItem('allin_teacher_active_inst_id');
   });
-  const [teacherActiveTab, setTeacherActiveTab] = useState<TeacherTab>('overview');
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [teacherActiveTab, setTeacherActiveTab] = useState<TeacherTab>(() => {
+    const saved = localStorage.getItem('allin_nav_teacher_tab') as TeacherTab | null;
+    return saved && ['overview', 'sections', 'schedule', 'independent'].includes(saved) ? saved : 'overview';
+  });
+  const [directorActiveTab, setDirectorActiveTab] = useState<DirectorTab>(() => {
+    const saved = localStorage.getItem('allin_nav_director_tab') as DirectorTab | null;
+    return saved && ['ACADEMIC', 'SUPERVISION', 'STAFF', 'SCHEDULES', 'STUDENTS_REGISTRY'].includes(saved) ? saved : 'ACADEMIC';
+  });
+  const [developerActiveTab, setDeveloperActiveTab] = useState<DeveloperTab>(() => {
+    const saved = localStorage.getItem('allin_nav_dev_tab') as DeveloperTab | null;
+    return saved && ['INSTITUTIONS', 'USERS', 'MEMBERSHIPS'].includes(saved) ? saved : 'INSTITUTIONS';
+  });
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('allin_sidebar_collapsed') === 'true';
+  });
+  const [manageInstitutionTrigger, setManageInstitutionTrigger] = useState(0);
 
   // Core entities
   const [allUsers, setAllUsers] = useState<User[]>([]);
@@ -108,6 +130,14 @@ export const App: React.FC = () => {
     setExamGrades(eg);
     setProjectGrades(pg);
     setPortfolioGrades(port);
+
+    // Restaurar sección/asignación abierta si el usuario recargó la página
+    const savedAsgId = localStorage.getItem('allin_nav_assignment_id');
+    if (savedAsgId) {
+      const matchedAsg = asgs.find(a => a.id === savedAsgId) || null;
+      setSelectedAssignment(prev => prev || matchedAsg);
+    }
+
     setLoading(false);
   };
 
@@ -115,19 +145,70 @@ export const App: React.FC = () => {
     loadAppData();
   }, []);
 
-  // Theme effect
+  // Theme effect + persistencia
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
+    localStorage.setItem('allin_theme', isDarkMode ? 'dark' : 'light');
   }, [isDarkMode]);
+
+  // Persistir estado de navegación para que al recargar (F5) permanezca en la misma vista
+  useEffect(() => {
+    localStorage.setItem('allin_nav_dev_panel', String(isDeveloperPanelActive));
+  }, [isDeveloperPanelActive]);
+
+  useEffect(() => {
+    if (selectedDevInstitutionId) {
+      localStorage.setItem('allin_nav_dev_inst_id', selectedDevInstitutionId);
+    } else {
+      localStorage.removeItem('allin_nav_dev_inst_id');
+    }
+  }, [selectedDevInstitutionId]);
+
+  useEffect(() => {
+    if (teacherSelectedInstitutionId) {
+      localStorage.setItem('allin_teacher_active_inst_id', teacherSelectedInstitutionId);
+      sessionStorage.setItem('allin_teacher_active_inst_id', teacherSelectedInstitutionId);
+    }
+  }, [teacherSelectedInstitutionId]);
+
+  useEffect(() => {
+    localStorage.setItem('allin_nav_teacher_tab', teacherActiveTab);
+  }, [teacherActiveTab]);
+
+  useEffect(() => {
+    localStorage.setItem('allin_nav_director_tab', directorActiveTab);
+  }, [directorActiveTab]);
+
+  useEffect(() => {
+    localStorage.setItem('allin_nav_dev_tab', developerActiveTab);
+  }, [developerActiveTab]);
+
+  useEffect(() => {
+    localStorage.setItem('allin_sidebar_collapsed', String(isSidebarCollapsed));
+  }, [isSidebarCollapsed]);
+
+  const handleSelectAssignment = (asg: TeacherAssignment | null) => {
+    setSelectedAssignment(asg);
+    if (asg) {
+      localStorage.setItem('allin_nav_assignment_id', asg.id);
+    } else {
+      localStorage.removeItem('allin_nav_assignment_id');
+    }
+  };
 
   const toggleTheme = () => setIsDarkMode(prev => !prev);
 
   const handleLogin = (user: User) => {
     setCurrentUserId(user.id);
     localStorage.setItem('allin_auth_user_id', user.id);
+    localStorage.removeItem('allin_teacher_active_inst_id');
     sessionStorage.removeItem('allin_teacher_active_inst_id');
+    localStorage.removeItem('allin_nav_assignment_id');
     setTeacherSelectedInstitutionId(null);
+    setSelectedAssignment(null);
     setTeacherActiveTab('overview');
+    setDirectorActiveTab('ACADEMIC');
+    setDeveloperActiveTab('INSTITUTIONS');
     if (user.role === 'DEVELOPER') {
       setIsDeveloperPanelActive(true);
     }
@@ -136,8 +217,16 @@ export const App: React.FC = () => {
   const handleLogout = () => {
     setCurrentUserId(null);
     localStorage.removeItem('allin_auth_user_id');
+    localStorage.removeItem('allin_teacher_active_inst_id');
     sessionStorage.removeItem('allin_teacher_active_inst_id');
+    localStorage.removeItem('allin_nav_assignment_id');
+    localStorage.removeItem('allin_nav_dev_inst_id');
+    localStorage.removeItem('allin_nav_dev_panel');
+    localStorage.removeItem('allin_nav_teacher_tab');
+    localStorage.removeItem('allin_nav_director_tab');
+    localStorage.removeItem('allin_nav_dev_tab');
     setTeacherSelectedInstitutionId(null);
+    setSelectedDevInstitutionId(null);
     setSelectedAssignment(null);
     setIsDeveloperPanelActive(false);
   };
@@ -185,9 +274,16 @@ export const App: React.FC = () => {
     ? (teacherSelectedInstitutionId || selectedDevInstitutionId || currentUser.institutionId)
     : (selectedDevInstitutionId || currentUser.institutionId);
 
-  const currentInstitution = (currentUser.role === 'DEVELOPER' || currentUser.role === 'TEACHER') && activeInstitutionId
-    ? (allInstitutions.find(i => i.id === activeInstitutionId) || allInstitutions.find(i => i.id === currentUser.institutionId) || allInstitutions[0])
-    : (allInstitutions.find(i => i.id === currentUser.institutionId) || allInstitutions[0]);
+  const currentInstitution = allInstitutions.find(i => i.id === activeInstitutionId)
+    || allInstitutions.find(i => i.id === currentUser.institutionId)
+    || allInstitutions[0]
+    || {
+    id: 'inst-default',
+    name: 'Institución Educativa',
+    code: 'INST-01',
+    type: 'COLLEGE' as const,
+    createdAt: new Date().toISOString()
+  };
 
   // Si es un docente y aún no ha seleccionado la institución con la que trabajará en esta sesión:
   if (currentUser.role === 'TEACHER' && !teacherSelectedInstitutionId) {
@@ -199,9 +295,10 @@ export const App: React.FC = () => {
         assignments={assignments}
         onSelectInstitution={(instId) => {
           setTeacherSelectedInstitutionId(instId);
+          localStorage.setItem('allin_teacher_active_inst_id', instId);
           sessionStorage.setItem('allin_teacher_active_inst_id', instId);
           setSelectedDevInstitutionId(instId);
-          setSelectedAssignment(null);
+          handleSelectAssignment(null);
           setTeacherActiveTab('overview');
         }}
         onLogout={handleLogout}
@@ -219,8 +316,8 @@ export const App: React.FC = () => {
     return grp?.institutionId === currentInstitution?.id;
   });
 
-  const institutionTeachers = allUsers.filter(u => 
-    (u.institutionId === currentInstitution?.id || (u.institutionIds && u.institutionIds.includes(currentInstitution?.id || ''))) && 
+  const institutionTeachers = allUsers.filter(u =>
+    (u.institutionId === currentInstitution?.id || (u.institutionIds && u.institutionIds.includes(currentInstitution?.id || ''))) &&
     u.role === 'TEACHER'
   );
 
@@ -229,37 +326,53 @@ export const App: React.FC = () => {
     setEvaluationConfigs(prev => prev.map(c => c.id === updatedConfig.id ? updatedConfig : c));
   };
 
-  // Active group and subject if in group workspace
+  // Active group, subject and teacher if in group workspace
   const activeGroup = selectedAssignment ? groups.find(g => g.id === selectedAssignment.groupId) : null;
   const activeSubject = selectedAssignment ? subjects.find(s => s.id === selectedAssignment.subjectId) : null;
+  const assignmentTeacher = selectedAssignment ? allUsers.find(u => u.id === selectedAssignment.teacherId) : null;
+  const groupGuideTeacher = activeGroup ? allUsers.find(u => u.id === activeGroup.guideTeacherId) : null;
+  const effectiveTeacherName = assignmentTeacher?.name || groupGuideTeacher?.name || currentUser.name;
   const activeConfig = selectedAssignment
     ? evaluationConfigs.find(c => c.assignmentId === selectedAssignment.id) || {
-        id: `cfg-${selectedAssignment.id}`,
-        assignmentId: selectedAssignment.id,
-        periodId: 'I_PERIODO',
-        passingGrade: 70,
-        periodWeight: 50,
-        rubrics: [
-          { id: 'r-1', key: 'asistencia', label: 'Asistencia', enabled: true, percentage: 5 },
-          { id: 'r-2', key: 'cotidiano', label: 'Trabajo Cotidiano', enabled: true, percentage: 25 },
-          { id: 'r-3', key: 'tareas', label: 'Tareas', enabled: true, percentage: 10 },
-          { id: 'r-4', key: 'evaluaciones', label: 'Evaluaciones / Pruebas', enabled: true, percentage: 45 },
-          { id: 'r-5', key: 'proyectos', label: 'Proyectos', enabled: true, percentage: 15 },
-          { id: 'r-6', key: 'portafolio', label: 'Portafolio', enabled: false, percentage: 0 }
-        ],
-        taskDefinitions: [
-          { id: 't1', number: 1, title: 'Tarea 1', percentage: 5 },
-          { id: 't2', number: 2, title: 'Tarea 2', percentage: 5 }
-        ],
-        examDefinitions: [
-          { id: 'e1', number: 1, title: 'Evaluación I', percentage: 20 },
-          { id: 'e2', number: 2, title: 'Evaluación II', percentage: 25 }
-        ],
-        projectDefinitions: [
-          { id: 'p1', number: 1, title: 'Proyecto I', percentage: 15 }
-        ]
-      }
+      id: `cfg-${selectedAssignment.id}`,
+      assignmentId: selectedAssignment.id,
+      periodId: 'I_PERIODO',
+      passingGrade: 70,
+      periodWeight: 50,
+      rubrics: [
+        { id: 'r-1', key: 'asistencia', label: 'Asistencia', enabled: true, percentage: 5 },
+        { id: 'r-2', key: 'cotidiano', label: 'Trabajo Cotidiano', enabled: true, percentage: 25 },
+        { id: 'r-3', key: 'tareas', label: 'Tareas', enabled: true, percentage: 10 },
+        { id: 'r-4', key: 'evaluaciones', label: 'Evaluaciones / Pruebas', enabled: true, percentage: 45 },
+        { id: 'r-5', key: 'proyectos', label: 'Proyectos', enabled: true, percentage: 15 },
+        { id: 'r-6', key: 'portafolio', label: 'Portafolio', enabled: false, percentage: 0 }
+      ],
+      taskDefinitions: [
+        { id: 't1', number: 1, title: 'Tarea 1', percentage: 5 },
+        { id: 't2', number: 2, title: 'Tarea 2', percentage: 5 }
+      ],
+      examDefinitions: [
+        { id: 'e1', number: 1, title: 'Evaluación I', percentage: 20 },
+        { id: 'e2', number: 2, title: 'Evaluación II', percentage: 25 }
+      ],
+      projectDefinitions: [
+        { id: 'p1', number: 1, title: 'Proyecto I', percentage: 15 }
+      ]
+    }
     : null;
+
+  const isDeveloperViewActive = currentUser.role === 'DEVELOPER' && isDeveloperPanelActive && !selectedAssignment;
+  const isDirectorViewActive =
+    !selectedAssignment &&
+    !isDeveloperViewActive &&
+    (currentUser.role === 'DIRECTOR' || currentUser.role === 'ADMIN' || (currentUser.role === 'DEVELOPER' && !isDeveloperPanelActive));
+  const instGroupIdsSet = new Set(institutionGroups.map(g => g.id));
+  const institutionStudentsCount = students.filter(s => instGroupIdsSet.has(s.groupId)).length;
+  const institutionStaffCount = allUsers.filter(
+    u => u.institutionId === currentInstitution?.id && u.role !== 'DEVELOPER' && u.role !== 'SUPERADMIN'
+  ).length;
+  const activeMembershipsCount = allUsers.filter(u => u.membershipStatus === 'ACTIVE' || !u.membershipStatus).length;
+  const hasAnySidebar = !selectedAssignment && (currentUser.role === 'TEACHER' || isDeveloperViewActive || isDirectorViewActive);
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'row' }}>
@@ -277,13 +390,50 @@ export const App: React.FC = () => {
           }}
           onChangeInstitution={() => {
             setTeacherSelectedInstitutionId(null);
+            localStorage.removeItem('allin_teacher_active_inst_id');
             sessionStorage.removeItem('allin_teacher_active_inst_id');
-            setSelectedAssignment(null);
+            handleSelectAssignment(null);
           }}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
           isIndependent={currentInstitution.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01'}
           sectionsCount={institutionGroups.length}
+          onLogout={handleLogout}
+          isDarkMode={isDarkMode}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+
+      {/* Menú Lateral Pro para Administración Institucional y Modo Desarrollador */}
+      {(isDeveloperViewActive || isDirectorViewActive) && (
+        <AdminSidebar
+          mode={isDeveloperViewActive ? 'DEVELOPER' : 'DIRECTOR'}
+          currentUser={currentUser}
+          currentInstitution={currentInstitution}
+          allInstitutions={allInstitutions}
+          directorActiveTab={directorActiveTab}
+          onSelectDirectorTab={(tab) => setDirectorActiveTab(tab)}
+          groupsCount={institutionGroups.length}
+          studentsCount={institutionStudentsCount}
+          assignmentsCount={institutionAssignments.length}
+          staffCount={institutionStaffCount}
+          unitPlural={currentInstitution?.type === 'UNIVERSITY' ? 'Grupos' : 'Secciones'}
+          onOpenManageInstitution={() => setManageInstitutionTrigger(prev => prev + 1)}
+          developerActiveTab={developerActiveTab}
+          onSelectDeveloperTab={(tab) => setDeveloperActiveTab(tab)}
+          usersCount={allUsers.length}
+          activeMembershipsCount={activeMembershipsCount}
+          onSelectInstitution={(instId) => {
+            setSelectedDevInstitutionId(instId);
+            setIsDeveloperPanelActive(false);
+            handleSelectAssignment(null);
+          }}
+          onGoToDeveloperPanel={() => {
+            setIsDeveloperPanelActive(true);
+            handleSelectAssignment(null);
+          }}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
           onLogout={handleLogout}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
@@ -302,25 +452,26 @@ export const App: React.FC = () => {
             setSelectedDevInstitutionId(id);
             setTeacherSelectedInstitutionId(id);
             setIsDeveloperPanelActive(false);
-            setSelectedAssignment(null);
+            handleSelectAssignment(null);
           }}
           onGoToDeveloperPanel={() => {
             setIsDeveloperPanelActive(true);
-            setSelectedAssignment(null);
+            handleSelectAssignment(null);
           }}
           onLogout={handleLogout}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
           onNavigateHome={() => {
-            setSelectedAssignment(null);
+            handleSelectAssignment(null);
             setTeacherActiveTab('overview');
+            setDirectorActiveTab('ACADEMIC');
             if (currentUser.role === 'DEVELOPER') {
               setIsDeveloperPanelActive(true);
             }
           }}
           isDeveloperPanelActive={isDeveloperPanelActive}
           onUserDataChanged={loadAppData}
-          onToggleSidebar={currentUser.role === 'TEACHER' && !selectedAssignment ? () => setIsSidebarCollapsed(prev => !prev) : undefined}
+          onToggleSidebar={hasAnySidebar ? () => setIsSidebarCollapsed(prev => !prev) : undefined}
           isSidebarCollapsed={isSidebarCollapsed}
         />
 
@@ -330,15 +481,17 @@ export const App: React.FC = () => {
           maxWidth: selectedAssignment ? '100%' : '1440px',
           width: '100%',
           margin: '0 auto',
-          padding: selectedAssignment ? '14px 16px 60px' : '32px 36px 60px'
+          padding: selectedAssignment ? '14px 16px 60px' : '28px 32px 60px'
         }}>
           {/* VISTA 1: Panel Desarrollador (Master) */}
-          {currentUser.role === 'DEVELOPER' && isDeveloperPanelActive && !selectedAssignment ? (
+          {isDeveloperViewActive ? (
             <DeveloperView
               allInstitutions={allInstitutions}
               allUsers={allUsers}
               groups={groups}
               students={students}
+              activeTab={developerActiveTab}
+              onChangeTab={setDeveloperActiveTab}
               onSelectInstitution={(instId) => {
                 setSelectedDevInstitutionId(instId);
                 setIsDeveloperPanelActive(false);
@@ -353,7 +506,7 @@ export const App: React.FC = () => {
               assignment={selectedAssignment}
               group={activeGroup}
               subject={activeSubject}
-              teacherName={currentUser.name}
+              teacherName={effectiveTeacherName}
               students={students.filter(s => s.groupId === selectedAssignment.groupId)}
               config={activeConfig}
               indicators={indicators.filter(i => i.assignmentId === selectedAssignment.id)}
@@ -363,11 +516,11 @@ export const App: React.FC = () => {
               examGrades={examGrades.filter(e => e.assignmentId === selectedAssignment.id)}
               projectGrades={projectGrades.filter(p => p.assignmentId === selectedAssignment.id)}
               portfolioGrades={portfolioGrades.filter(p => p.assignmentId === selectedAssignment.id)}
-              onBackToDashboard={() => setSelectedAssignment(null)}
+              onBackToDashboard={() => handleSelectAssignment(null)}
               onOpenRubricsConfig={() => setRubricsConfigAssignment(selectedAssignment)}
               onDataChanged={loadAppData}
             />
-          ) : (currentUser.role === 'DIRECTOR' || currentUser.role === 'ADMIN' || (currentUser.role === 'DEVELOPER' && !isDeveloperPanelActive)) ? (
+          ) : isDirectorViewActive ? (
             /* VISTA 3: Supervisión Directiva e Institucional */
             <DirectorView
               institutionId={currentInstitution.id}
@@ -381,7 +534,16 @@ export const App: React.FC = () => {
               students={students}
               evaluationConfigs={evaluationConfigs}
               schedules={schedules}
-              onOpenGroupGradebook={(asg) => setSelectedAssignment(asg)}
+              sessions={sessions}
+              sessionDetails={sessionDetails}
+              taskGrades={taskGrades}
+              examGrades={examGrades}
+              projectGrades={projectGrades}
+              portfolioGrades={portfolioGrades}
+              activeTab={directorActiveTab}
+              onChangeTab={setDirectorActiveTab}
+              openManageInstTrigger={manageInstitutionTrigger}
+              onOpenGroupGradebook={(asg) => handleSelectAssignment(asg)}
               onDataChanged={loadAppData}
             />
           ) : (
@@ -403,13 +565,13 @@ export const App: React.FC = () => {
                   setIsScheduleOpen(true);
                 }
               }}
-              onSelectAssignment={(asg) => setSelectedAssignment(asg)}
+              onSelectAssignment={(asg) => handleSelectAssignment(asg)}
               onOpenRubricsConfig={(asg) => setRubricsConfigAssignment(asg)}
               onOpenSchedule={() => setIsScheduleOpen(true)}
               onSwitchInstitution={(id) => {
                 setSelectedDevInstitutionId(id);
                 setTeacherSelectedInstitutionId(id);
-                setSelectedAssignment(null);
+                handleSelectAssignment(null);
               }}
               onDataChanged={loadAppData}
             />
@@ -466,7 +628,7 @@ export const App: React.FC = () => {
           onClose={() => setIsScheduleOpen(false)}
           onStartEvaluatingClass={(asgId) => {
             const found = assignments.find(a => a.id === asgId);
-            if (found) setSelectedAssignment(found);
+            if (found) handleSelectAssignment(found);
           }}
           onRefreshSchedules={async () => {
             const schs = await db.schedules.toArray();

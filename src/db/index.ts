@@ -14,7 +14,8 @@ import type {
   ExamGrade,
   ProjectGrade,
   PortfolioGrade,
-  ScheduleItem
+  ScheduleItem,
+  ConductIncident
 } from '../types';
 
 export class AllInDatabase extends Dexie {
@@ -33,6 +34,7 @@ export class AllInDatabase extends Dexie {
   projectGrades!: Table<ProjectGrade, string>;
   portfolioGrades!: Table<PortfolioGrade, string>;
   schedules!: Table<ScheduleItem, string>;
+  conductIncidents!: Table<ConductIncident, string>;
 
   constructor() {
     super('EduGradeProDB_v3');
@@ -51,7 +53,8 @@ export class AllInDatabase extends Dexie {
       examGrades: 'id, assignmentId, studentId, periodId, examId',
       projectGrades: 'id, assignmentId, studentId, periodId, projectId',
       portfolioGrades: 'id, assignmentId, studentId, periodId',
-      schedules: 'id, teacherId, groupId, subjectId, dayOfWeek'
+      schedules: 'id, teacherId, groupId, subjectId, dayOfWeek',
+      conductIncidents: 'id, studentId, groupId, periodId, date, faultLevel'
     });
   }
 }

@@ -192,8 +192,12 @@ export function computeAnnualConsolidatedStudent(
   const annualCondition: 'Aprobado' | 'Aplazado' = annualAverage >= passingGrade ? 'Aprobado' : 'Aplazado';
 
   let finalCondition: AnnualConsolidatedStudent['finalCondition'] = annualCondition;
+  let effectiveConv1: number | undefined = undefined;
+  let effectiveConv2: number | undefined = undefined;
 
   if (annualCondition === 'Aplazado') {
+    effectiveConv1 = convocatoria1;
+    effectiveConv2 = convocatoria2;
     if (convocatoria1 !== undefined && convocatoria1 >= passingGrade) {
       finalCondition = 'Aprobado (1° Convocatoria)';
     } else if (convocatoria2 !== undefined && convocatoria2 >= passingGrade) {
@@ -212,8 +216,8 @@ export function computeAnnualConsolidatedStudent(
     period2Grade: nota2,
     annualAverage,
     annualCondition,
-    convocatoria1,
-    convocatoria2,
+    convocatoria1: effectiveConv1,
+    convocatoria2: effectiveConv2,
     finalCondition
   };
 }

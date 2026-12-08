@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { AcademicPeriodConfig } from '../types';
 import { Calendar, CheckCircle2, Clock, X, Info } from 'lucide-react';
+import { formatDateDMY } from '../utils/dateUtils';
 
 interface PeriodDatesModalProps {
   periods: AcademicPeriodConfig[];
@@ -129,7 +130,7 @@ export const PeriodDatesModal: React.FC<PeriodDatesModalProps> = ({
               Carga Automática Activa: {getActivePeriodToday()}
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              Fecha de hoy: <strong>{todayStr}</strong>. Al finalizar la fecha límite del I Periodo, el sistema cargará automáticamente el II Periodo para calificar sin demora.
+              Fecha de hoy: <strong>{formatDateDMY(todayStr)}</strong>. Al finalizar la fecha límite del I Periodo, el sistema cargará automáticamente el II Periodo para calificar sin demora.
             </div>
           </div>
         </div>

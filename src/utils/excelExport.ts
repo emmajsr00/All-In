@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { Student, EvaluationConfig, ClassSession, SessionStudentDetail } from '../types';
 import type { StudentCalculatedGrades } from './gradeCalculations';
+import { formatDateDMY } from './dateUtils';
 
 export function exportGradebookToExcel(
   institutionName: string,
@@ -119,23 +120,23 @@ export function exportStudentDossierToExcel(
     const attStr = det?.attendance === 'PRESENT'
       ? 'Presente'
       : det?.attendance === 'UNEXCUSED_ABSENCE'
-      ? 'Ausencia Injustificada'
-      : det?.attendance === 'TARDY'
-      ? 'Tardía'
-      : det?.attendance === 'LESSON_ESCAPE'
-      ? 'Escape de Lección'
-      : 'Ausencia Justificada';
+        ? 'Ausencia Injustificada'
+        : det?.attendance === 'TARDY'
+          ? 'Tardía'
+          : det?.attendance === 'LESSON_ESCAPE'
+            ? 'Escape de Lección'
+            : 'Ausencia Justificada';
 
     const lvlStr = det?.cotidianoLevel === 3
       ? 'Nivel 3 (Avanzado 100%)'
       : det?.cotidianoLevel === 2
-      ? 'Nivel 2 (Intermedio 50%)'
-      : det?.cotidianoLevel === 1
-      ? 'Nivel 1 (Inicial 25%)'
-      : '0 (Ausente / No eval)';
+        ? 'Nivel 2 (Intermedio 50%)'
+        : det?.cotidianoLevel === 1
+          ? 'Nivel 1 (Inicial 25%)'
+          : '0 (Ausente / No eval)';
 
     rows.push([
-      sess.date,
+      formatDateDMY(sess.date),
       sess.lessonsCount,
       attStr,
       lvlStr,
@@ -212,6 +213,195 @@ export function exportAnnualConsolidatedToExcel(
   XLSX.utils.book_append_sheet(wb, ws, 'Consolidado Anual');
 
   const fileName = `Consolidado_Anual_${sectionCode}_${new Date().toISOString().split('T')[0]}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+}
+
+// Exportar reporte de asistencia grupal a Excel
+export function exportAttendanceGroupToExcel(
+  institutionName: string,
+  sectionCode: string,
+  subjectName: string,
+  teacherName: string,
+  periodLabel: string,
+  students: Student[],
+  sessions: ClassSession[],
+  sessionDetails: SessionStudentDetail[],
+  asistenciaWeight: number = 5
+) {
+  const sortedSessions = [...sessions].sort((a, b) => a.date.localeCompare(b.date));
+
+  const rows: (string | number)[][] = [
+    ['REPORTE OFICIAL DE ASISTENCIA Y AUSENCIAS - GRUPAL'],
+    ['INSTITUCIÓN:', institutionName, '', 'ASIGNATURA:', subjectName],
+    ['SECCIÓN:', sectionCode, '', 'DOCENTE:', teacherName],
+    ['PERIODO:', periodLabel, '', 'FECHA GENERACIÓN:', formatDateDMY(new Date().toISOString())],
+    [],
+    [
+      '#',
+      'CÉDULA',
+      'ESTUDIANTE',
+      `% ASIS (${asistenciaWeight}%)`,
+      'AUS. INJUST.',
+      'ESCAPES',
+      'TARDÍAS',
+      'AUS. JUST.',
+      'PRESENTES',
+      'TOTAL LECCIONES',
+      ...sortedSessions.map(s => `${formatDateDMY(s.date)} (${s.lessonsCount} lecc)`)
+    ]
+  ];
+
+  students.forEach((st, idx) => {
+    let unexcused = 0;
+    let escapes = 0;
+    let tardies = 0;
+    let excused = 0;
+    let presents = 0;
+    let totalLessonsCount = 0;
+
+    const sessionCols: string[] = [];
+
+    sortedSessions.forEach(sess => {
+      totalLessonsCount += (sess.lessonsCount || 1);
+      const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === st.id);
+      const att = det?.attendance || 'PRESENT';
+      if (att === 'UNEXCUSED_ABSENCE') {
+        unexcused += (sess.lessonsCount || 1);
+        sessionCols.push('AI');
+      } else if (att === 'LESSON_ESCAPE') {
+        escapes += (sess.lessonsCount || 1);
+        sessionCols.push('ESC');
+      } else if (att === 'TARDY') {
+        tardies += 1;
+        sessionCols.push('T');
+      } else if (att === 'EXCUSED_ABSENCE') {
+        excused += (sess.lessonsCount || 1);
+        sessionCols.push('AJ');
+      } else {
+        presents += (sess.lessonsCount || 1);
+        sessionCols.push('P');
+      }
+    });
+
+    const tardiesEffective = Math.floor(tardies / 2);
+    const lostLessons = unexcused + escapes + tardiesEffective;
+    const finalAsisPercent = totalLessonsCount > 0
+      ? Math.max(0, Number(((1 - (lostLessons / totalLessonsCount)) * asistenciaWeight).toFixed(2)))
+      : asistenciaWeight;
+
+    rows.push([
+      idx + 1,
+      st.idNumber,
+      `${st.firstLastName} ${st.secondLastName} ${st.firstName}`.trim(),
+      `${finalAsisPercent}%`,
+      unexcused,
+      escapes,
+      tardies,
+      excused,
+      presents,
+      totalLessonsCount,
+      ...sessionCols
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Control Asistencia');
+
+  const fileName = `Asistencia_Grupal_${sectionCode}_${new Date().toISOString().split('T')[0]}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+}
+
+// Exportar reporte de asistencia individual de un estudiante a Excel
+export function exportAttendanceStudentToExcel(
+  institutionName: string,
+  sectionCode: string,
+  subjectName: string,
+  teacherName: string,
+  periodLabel: string,
+  student: Student,
+  sessions: ClassSession[],
+  sessionDetails: SessionStudentDetail[],
+  asistenciaWeight: number = 5
+) {
+  const sortedSessions = [...sessions].sort((a, b) => a.date.localeCompare(b.date));
+
+  let unexcused = 0;
+  let escapes = 0;
+  let tardies = 0;
+  let excused = 0;
+  let presents = 0;
+  let totalLessonsCount = 0;
+
+  const sessionRows: (string | number)[][] = [];
+
+  sortedSessions.forEach(sess => {
+    totalLessonsCount += (sess.lessonsCount || 1);
+    const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === student.id);
+    const att = det?.attendance || 'PRESENT';
+
+    let estado = 'Presente';
+    if (att === 'UNEXCUSED_ABSENCE') {
+      unexcused += (sess.lessonsCount || 1);
+      estado = 'Ausencia Injustificada (AI)';
+    } else if (att === 'LESSON_ESCAPE') {
+      escapes += (sess.lessonsCount || 1);
+      estado = 'Fuga / Escape de Lección (ESC)';
+    } else if (att === 'TARDY') {
+      tardies += 1;
+      estado = 'Tardía (T)';
+    } else if (att === 'EXCUSED_ABSENCE') {
+      excused += (sess.lessonsCount || 1);
+      estado = 'Ausencia Justificada (AJ)';
+    } else {
+      presents += (sess.lessonsCount || 1);
+      estado = 'Presente (P)';
+    }
+
+    sessionRows.push([
+      formatDateDMY(sess.date),
+      sess.lessonsCount,
+      estado,
+      sess.topic || ''
+    ]);
+  });
+
+  const tardiesEffective = Math.floor(tardies / 2);
+  const lostLessons = unexcused + escapes + tardiesEffective;
+  const finalAsisPercent = totalLessonsCount > 0
+    ? Math.max(0, Number(((1 - (lostLessons / totalLessonsCount)) * asistenciaWeight).toFixed(2)))
+    : asistenciaWeight;
+
+  const rows: (string | number)[][] = [
+    ['REPORTE INDIVIDUAL DE ASISTENCIA Y AUSENCIAS (MEP)'],
+    ['INSTITUCIÓN:', institutionName, '', 'ASIGNATURA:', subjectName],
+    ['SECCIÓN:', sectionCode, '', 'DOCENTE:', teacherName],
+    ['PERIODO:', periodLabel, '', 'FECHA GENERACIÓN:', formatDateDMY(new Date().toISOString())],
+    [],
+    ['DATOS DEL ESTUDIANTE:'],
+    ['NOMBRE COMPLETO:', `${student.firstLastName} ${student.secondLastName} ${student.firstName}`.trim()],
+    ['IDENTIFICACIÓN / CÉDULA:', student.idNumber],
+    ['PORCENTAJE ASISTENCIA OBTENIDO:', `${finalAsisPercent}% de ${asistenciaWeight}%`],
+    [],
+    ['RESUMEN DE LECCIONES:'],
+    ['Total Lecciones Programadas:', totalLessonsCount],
+    ['Lecciones Presentes:', presents],
+    ['Ausencias Injustificadas:', unexcused],
+    ['Fugas / Escapes de Lección:', escapes],
+    ['Tardías Registradas:', tardies],
+    ['Ausencias Justificadas:', excused],
+    [],
+    ['HISTORIAL DE ASISTENCIA FECHA POR FECHA:'],
+    ['Fecha (dd/mm/aaaa)', 'Lecciones', 'Estado Registrado', 'Tema / Detalle']
+  ];
+
+  sessionRows.forEach(r => rows.push(r));
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `Asistencia ${student.firstLastName}`);
+
+  const fileName = `Asistencia_${student.firstLastName}_${sectionCode}_${new Date().toISOString().split('T')[0]}.xlsx`;
   XLSX.writeFile(wb, fileName);
 }
 

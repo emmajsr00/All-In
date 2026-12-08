@@ -15,13 +15,21 @@ import {
   User,
   EvaluationConfig,
   ClassSession,
-  SessionStudentDetail
+  SessionStudentDetail,
+  ConductIncident,
+  TaskGrade,
+  ExamGrade,
+  ProjectGrade,
+  PortfolioGrade
 } from '../types';
 import { db } from '../db';
+import { computeMEPStudentGrades } from '../utils/gradeCalculations';
+import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
 
 interface SectionReportModalProps {
   reportGroup: Group;
   institutionName?: string;
+  institutionLogoUrl?: string;
   currentUser?: User;
   students: Student[];
   subjects: Subject[];
@@ -34,6 +42,7 @@ interface SectionReportModalProps {
 export const SectionReportModal: React.FC<SectionReportModalProps> = ({
   reportGroup,
   institutionName = 'Centro Educativo',
+  institutionLogoUrl,
   currentUser,
   students,
   subjects,
@@ -48,6 +57,39 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
   const [reportDetails, setReportDetails] = useState<SessionStudentDetail[]>([]);
   const [reportCutoffMode, setReportCutoffMode] = useState<'AUTO' | 'P1_ONLY' | 'P2_IN_PROGRESS' | 'ANNUAL_CLOSED'>('AUTO');
   const [grupalPeriodView, setGrupalPeriodView] = useState<'I_PERIODO' | 'II_PERIODO' | 'ANUAL'>('I_PERIODO');
+  const [effectiveLogoUrl, setEffectiveLogoUrl] = useState<string>(institutionLogoUrl || DEMO_LOGO_BASE64);
+  const [conductIncidents, setConductIncidents] = useState<ConductIncident[]>([]);
+  const [reportTaskGrades, setReportTaskGrades] = useState<TaskGrade[]>([]);
+  const [reportExamGrades, setReportExamGrades] = useState<ExamGrade[]>([]);
+  const [reportProjectGrades, setReportProjectGrades] = useState<ProjectGrade[]>([]);
+  const [reportPortfolioGrades, setReportPortfolioGrades] = useState<PortfolioGrade[]>([]);
+
+  useEffect(() => {
+    db.conductIncidents.toArray().then(setConductIncidents).catch(() => { });
+  }, []);
+
+  // Buscar logo de la institución si no se proporcionó por props
+  useEffect(() => {
+    if (institutionLogoUrl) {
+      setEffectiveLogoUrl(institutionLogoUrl);
+      return;
+    }
+    const loadInstLogo = async () => {
+      try {
+        if (reportGroup.institutionId) {
+          const inst = await db.institutions.get(reportGroup.institutionId);
+          if (inst?.logoUrl) {
+            setEffectiveLogoUrl(inst.logoUrl);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Error al cargar logo de institución:', err);
+      }
+      setEffectiveLogoUrl(DEMO_LOGO_BASE64);
+    };
+    loadInstLogo();
+  }, [institutionLogoUrl, reportGroup.institutionId]);
 
   const repStudents = students.filter(s => s.groupId === reportGroup.id);
   const repAssignments = assignments.filter(a => a.groupId === reportGroup.id);
@@ -72,7 +114,13 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
     let isMounted = true;
     const fetchAttendance = async () => {
       try {
-        const sess = await db.classSessions.where('assignmentId').anyOf(groupAssignmentIds).toArray();
+        const [sess, tgs, egs, pgs, pfgs] = await Promise.all([
+          db.classSessions.where('assignmentId').anyOf(groupAssignmentIds).toArray(),
+          db.taskGrades.where('assignmentId').anyOf(groupAssignmentIds).toArray(),
+          db.examGrades.where('assignmentId').anyOf(groupAssignmentIds).toArray(),
+          db.projectGrades.where('assignmentId').anyOf(groupAssignmentIds).toArray(),
+          db.portfolioGrades.where('assignmentId').anyOf(groupAssignmentIds).toArray()
+        ]);
         const sessIds = sess.map(s => s.id);
         const dets = sessIds.length > 0
           ? await db.sessionDetails.where('sessionId').anyOf(sessIds).toArray()
@@ -80,6 +128,10 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
         if (isMounted) {
           setReportSessions(sess);
           setReportDetails(dets);
+          setReportTaskGrades(tgs);
+          setReportExamGrades(egs);
+          setReportProjectGrades(pgs);
+          setReportPortfolioGrades(pfgs);
         }
       } catch (err) {
         console.error('Error al cargar asistencia para reportes de sección:', err);
@@ -223,10 +275,56 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
         <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
           {sectionReportMode === 'GRUPAL' ? (
             <div>
+              {/* Membrete Oficial para reporte grupal */}
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '2px solid var(--border-subtle)',
+                paddingBottom: '14px',
+                marginBottom: '16px'
+              }}>
+                <div>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    MINISTERIO DE EDUCACIÓN PÚBLICA
+                  </div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 900, textTransform: 'uppercase', margin: '2px 0 0' }}>
+                    {institutionName}
+                  </h3>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Consolidado de Calificaciones de Sección • Sección {reportGroup.sectionCode} • Ciclo Lectivo {reportGroup.year || 2026}
+                  </div>
+                </div>
+
+                {/* Logo Institucional (Derecha Arriba) */}
+                <div style={{
+                  width: '68px',
+                  height: '68px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  marginLeft: '16px'
+                }}>
+                  <img
+                    src={effectiveLogoUrl || DEMO_LOGO_BASE64}
+                    alt="Logo Institucional"
+                    style={{
+                      maxHeight: '100%',
+                      maxWidth: '100%',
+                      objectFit: 'contain'
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
+                    }}
+                  />
+                </div>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-                    Reporte Consolidado de Calificaciones Grupales
+                  <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
+                    Calificaciones por Asignatura
                   </h4>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                     Matrícula total: {repStudents.length} estudiantes • {repAssignments.length} asignaturas vinculadas
@@ -312,35 +410,76 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                     </thead>
                     <tbody>
                       {repStudents.map((st, idx) => {
-                        const mockAverageP1 = 75 + ((idx * 7) % 25);
-                        const mockAverageP2 = 78 + ((idx * 5) % 22);
-                        const mockAnnual = Math.round((mockAverageP1 * 0.5) + (mockAverageP2 * 0.5));
+                        const studentGradesList = repAssignments.map(asg => {
+                          const asgConfig = evaluationConfigs.find(c => c.assignmentId === asg.id);
+                          const p1Weight = asgConfig?.periods?.find(p => p.periodId === 'I_PERIODO')?.weightPercentage ?? (asgConfig?.periodWeight || 50);
+                          const p2Weight = asgConfig?.periods?.find(p => p.periodId === 'II_PERIODO')?.weightPercentage ?? (100 - p1Weight);
 
-                        let displayAverage: string | number = mockAverageP1;
+                          const sessP1 = reportSessions.filter(s => s.assignmentId === asg.id && (s.periodId || 'I_PERIODO') === 'I_PERIODO');
+                          const sessP2 = reportSessions.filter(s => s.assignmentId === asg.id && s.periodId === 'II_PERIODO');
+                          const tgP1 = reportTaskGrades.filter(t => t.assignmentId === asg.id && (t.periodId || 'I_PERIODO') === 'I_PERIODO');
+                          const tgP2 = reportTaskGrades.filter(t => t.assignmentId === asg.id && t.periodId === 'II_PERIODO');
+                          const egP1 = reportExamGrades.filter(e => e.assignmentId === asg.id && (e.periodId || 'I_PERIODO') === 'I_PERIODO');
+                          const egP2 = reportExamGrades.filter(e => e.assignmentId === asg.id && e.periodId === 'II_PERIODO');
+                          const pgP1 = reportProjectGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                          const pgP2 = reportProjectGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
+                          const pfgP1 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                          const pfgP2 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
+
+                          let g1 = 0;
+                          let g2 = 0;
+                          const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
+                          const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+
+                          if (asgConfig) {
+                            const c1 = computeMEPStudentGrades(st, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
+                            const c2 = computeMEPStudentGrades(st, asgConfig, sessP2, reportDetails, tgP2, egP2, pgP2, pfgP2);
+                            g1 = c1.notaFinal;
+                            g2 = c2.notaFinal;
+                          }
+
+                          const rawAnual = ((g1 * p1Weight) + (g2 * p2Weight)) / 100;
+                          const gAnual = Number(rawAnual.toFixed(2));
+
+                          return { asgId: asg.id, g1, g2, gAnual, hasDataP1, hasDataP2 };
+                        });
+
+                        const validGradesP1 = studentGradesList.filter(g => g.hasDataP1).map(g => g.g1);
+                        const avgP1 = validGradesP1.length > 0 ? Number((validGradesP1.reduce((a, b) => a + b, 0) / validGradesP1.length).toFixed(2)) : 0;
+
+                        const validGradesP2 = studentGradesList.filter(g => g.hasDataP2).map(g => g.g2);
+                        const avgP2 = validGradesP2.length > 0 ? Number((validGradesP2.reduce((a, b) => a + b, 0) / validGradesP2.length).toFixed(2)) : 0;
+
+                        const validAnual = studentGradesList.filter(g => g.hasDataP1 || g.hasDataP2).map(g => g.gAnual);
+                        const avgAnual = validAnual.length > 0 ? Number((validAnual.reduce((a, b) => a + b, 0) / validAnual.length).toFixed(2)) : 0;
+
+                        let displayAverage: string | number = avgP1;
                         let isPassing = true;
                         let condicionText = 'En Curso';
 
                         if (grupalPeriodView === 'I_PERIODO') {
-                          displayAverage = mockAverageP1;
-                          isPassing = mockAverageP1 >= 70;
+                          displayAverage = avgP1;
+                          isPassing = avgP1 >= 70;
                           condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
                         } else if (grupalPeriodView === 'II_PERIODO') {
                           if (isP1Only) {
                             displayAverage = '-';
                             condicionText = 'Pendiente';
                           } else {
-                            displayAverage = mockAverageP2;
-                            isPassing = mockAverageP2 >= 70;
+                            displayAverage = avgP2;
+                            isPassing = avgP2 >= 70;
                             condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
                           }
                         } else {
+                          // Consolidado Anual
                           if (isAnnualClosed) {
-                            displayAverage = mockAnnual;
-                            isPassing = mockAnnual >= 70;
+                            displayAverage = avgAnual;
+                            isPassing = avgAnual >= 70;
                             condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
                           } else {
-                            displayAverage = '-';
-                            condicionText = 'En Curso';
+                            displayAverage = avgAnual > 0 ? avgAnual : '-';
+                            isPassing = avgAnual >= 70;
+                            condicionText = avgAnual > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                           }
                         }
 
@@ -351,18 +490,15 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                             <td style={{ padding: '8px 12px', fontWeight: 700 }}>
                               {st.firstLastName} {st.secondLastName} {st.firstName}
                             </td>
-                            {repAssignments.map((asg, asgIdx) => {
-                              const gradeP1 = Math.min(100, Math.max(60, mockAverageP1 + ((asgIdx * 3) % 10) - 4));
-                              const gradeP2 = Math.min(100, Math.max(60, mockAverageP2 + ((asgIdx * 4) % 10) - 3));
-                              const gradeAnual = Math.round((gradeP1 * 0.5) + (gradeP2 * 0.5));
-
-                              let cellVal: string | number = gradeP1;
+                            {repAssignments.map((asg) => {
+                              const sGrade = studentGradesList.find(g => g.asgId === asg.id);
+                              let cellVal: string | number = sGrade?.hasDataP1 ? sGrade.g1 : '-';
                               if (grupalPeriodView === 'I_PERIODO') {
-                                cellVal = gradeP1;
+                                cellVal = sGrade?.hasDataP1 ? sGrade.g1 : '-';
                               } else if (grupalPeriodView === 'II_PERIODO') {
-                                cellVal = isP1Only ? '-' : gradeP2;
+                                cellVal = isP1Only ? '-' : (sGrade?.hasDataP2 ? sGrade.g2 : '-');
                               } else {
-                                cellVal = isAnnualClosed ? gradeAnual : '-';
+                                cellVal = (sGrade?.hasDataP1 || sGrade?.hasDataP2) ? sGrade.gAnual : '-';
                               }
 
                               return (
@@ -424,9 +560,13 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
 
                 const effectiveFaltas = unexcused + escapes + Math.floor(tardies / 2);
 
+                const presents = Math.max(0, totalLessons - (unexcused + excused + escapes));
+
                 return {
                   asgId: asg.id,
                   subjectName: sub?.name || 'Materia',
+                  totalLessons,
+                  presents,
                   excused,
                   tardies,
                   escapes,
@@ -435,8 +575,14 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                 };
               });
 
+              const totalLessonsSum = studentAttendanceStats.reduce((acc, s) => acc + s.totalLessons, 0);
+              const totalPresentsSum = studentAttendanceStats.reduce((acc, s) => acc + s.presents, 0);
               const totalExcusedSum = studentAttendanceStats.reduce((acc, s) => acc + s.excused, 0);
               const totalEffectiveFaltasSum = studentAttendanceStats.reduce((acc, s) => acc + s.effectiveFaltas, 0);
+
+              const studentIncidents = conductIncidents.filter(c => c.studentId === selectedStudent?.id);
+              const totalConductDeductions = studentIncidents.reduce((acc, c) => acc + (c.pointsDeducted || 0), 0);
+              const conductGrade = Math.max(0, 100 - totalConductDeductions);
 
               return (
                 <div>
@@ -467,12 +613,53 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                       borderRadius: '12px'
                     }}>
                       {/* Membrete Oficial */}
-                      <div style={{ textAlign: 'center', borderBottom: '2px solid var(--border-subtle)', paddingBottom: '16px', marginBottom: '20px' }}>
-                        <h2 style={{ fontSize: '1.3rem', fontWeight: 900, textTransform: 'uppercase', margin: 0, letterSpacing: '0.5px' }}>
-                          {institutionName}
-                        </h2>
-                        <div style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          Boletín Oficial de Calificaciones y Asistencia • Ciclo Lectivo {reportGroup.year || 2026}
+                      <div style={{
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderBottom: '2px solid var(--border-subtle)',
+                        paddingBottom: '16px',
+                        marginBottom: '20px',
+                        minHeight: '75px'
+                      }}>
+                        <div style={{ textAlign: 'center', padding: '0 80px', width: '100%' }}>
+                          <div style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                            MINISTERIO DE EDUCACIÓN PÚBLICA
+                          </div>
+                          <h2 style={{ fontSize: '1.35rem', fontWeight: 900, textTransform: 'uppercase', margin: '2px 0 0', letterSpacing: '0.5px' }}>
+                            {institutionName}
+                          </h2>
+                          <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                            Boletín Oficial de Calificaciones y Asistencia • Ciclo Lectivo {reportGroup.year || 2026}
+                          </div>
+                        </div>
+
+                        {/* Logo Institucional (Fijado a la Derecha Arriba) */}
+                        <div style={{
+                          position: 'absolute',
+                          right: 0,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          width: '72px',
+                          height: '72px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}>
+                          <img
+                            src={effectiveLogoUrl || DEMO_LOGO_BASE64}
+                            alt="Logo Institucional"
+                            style={{
+                              maxHeight: '100%',
+                              maxWidth: '100%',
+                              objectFit: 'contain'
+                            }}
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
+                            }}
+                          />
                         </div>
                       </div>
 
@@ -516,8 +703,8 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                             {isP1Only
                               ? '• I Periodo en Curso / Vigente'
                               : isP2Active
-                              ? '• I Periodo Concluido • II Periodo en Curso'
-                              : '• Ciclo Lectivo Concluido'}
+                                ? '• I Periodo Concluido • II Periodo en Curso'
+                                : '• Ciclo Lectivo Concluido'}
                           </span>
                         </div>
 
@@ -542,32 +729,54 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                               const p2Weight = asgConfig?.periods?.find(p => p.periodId === 'II_PERIODO')?.weightPercentage ?? (100 - p1Weight);
                               const minPassingGrade = asgConfig?.passingGrade || 70;
 
-                              const gradeP1 = 78 + ((i * 6) % 20);
-                              const gradeP2 = 80 + ((i * 5 + 3) % 18);
+                              const sessP1 = reportSessions.filter(s => s.assignmentId === asg.id && (s.periodId || 'I_PERIODO') === 'I_PERIODO');
+                              const sessP2 = reportSessions.filter(s => s.assignmentId === asg.id && s.periodId === 'II_PERIODO');
+                              const tgP1 = reportTaskGrades.filter(t => t.assignmentId === asg.id && (t.periodId || 'I_PERIODO') === 'I_PERIODO');
+                              const tgP2 = reportTaskGrades.filter(t => t.assignmentId === asg.id && t.periodId === 'II_PERIODO');
+                              const egP1 = reportExamGrades.filter(e => e.assignmentId === asg.id && (e.periodId || 'I_PERIODO') === 'I_PERIODO');
+                              const egP2 = reportExamGrades.filter(e => e.assignmentId === asg.id && e.periodId === 'II_PERIODO');
+                              const pgP1 = reportProjectGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                              const pgP2 = reportProjectGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
+                              const pfgP1 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                              const pfgP2 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
 
-                              let p1Display: string | number = gradeP1;
+                              let gradeP1 = 0;
+                              let gradeP2 = 0;
+                              const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
+                              const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+
+                              if (asgConfig && selectedStudent) {
+                                const calcP1 = computeMEPStudentGrades(selectedStudent, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
+                                const calcP2 = computeMEPStudentGrades(selectedStudent, asgConfig, sessP2, reportDetails, tgP2, egP2, pgP2, pfgP2);
+                                gradeP1 = calcP1.notaFinal;
+                                gradeP2 = calcP2.notaFinal;
+                              }
+
+                              const rawAnnual = ((gradeP1 * p1Weight) + (gradeP2 * p2Weight)) / 100;
+                              const annualAvg = Number(rawAnnual.toFixed(2));
+
+                              let p1Display: string | number = hasDataP1 ? gradeP1 : '-';
                               let p2Display: string | number = '-';
                               let anualDisplay: string | number = '-';
                               let condicionLabel = 'En Curso';
                               let isPassing = true;
 
                               if (isP1Only) {
-                                p1Display = gradeP1;
+                                p1Display = hasDataP1 ? gradeP1 : '-';
                                 p2Display = '-';
                                 anualDisplay = '-';
-                                condicionLabel = 'En Curso';
+                                condicionLabel = hasDataP1 ? (gradeP1 >= minPassingGrade ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                               } else if (isP2Active) {
-                                p1Display = gradeP1;
-                                p2Display = gradeP2;
+                                p1Display = hasDataP1 ? gradeP1 : '-';
+                                p2Display = hasDataP2 ? gradeP2 : '-';
                                 anualDisplay = '-';
-                                condicionLabel = 'En Curso';
+                                condicionLabel = hasDataP2 ? (gradeP2 >= minPassingGrade ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                               } else if (isAnnualClosed) {
-                                p1Display = gradeP1;
-                                p2Display = gradeP2;
-                                const annualAvg = Math.round(((gradeP1 * p1Weight) + (gradeP2 * p2Weight)) / 100);
-                                anualDisplay = annualAvg;
-                                isPassing = annualAvg >= minPassingGrade;
-                                condicionLabel = isPassing ? 'Aprobado' : 'Convocatoria';
+                                p1Display = hasDataP1 ? gradeP1 : '-';
+                                p2Display = hasDataP2 ? gradeP2 : '-';
+                                anualDisplay = hasDataP1 || hasDataP2 ? annualAvg : '-';
+                                isPassing = typeof anualDisplay === 'number' && anualDisplay >= minPassingGrade;
+                                condicionLabel = anualDisplay === '-' ? 'En Curso' : (isPassing ? 'Aprobado' : 'Convocatoria');
                               }
 
                               return (
@@ -606,79 +815,42 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                         </table>
                       </div>
 
-                      {/* TABLA 2: RÉCORD DE AUSENCIAS */}
-                      <div style={{ marginTop: '28px' }}>
+                      {/* RESUMEN COMPACTO DE ASISTENCIA Y CONDUCTA (Optimizado para caber en una sola página) */}
+                      <div style={{ marginTop: '16px', marginBottom: '20px' }}>
                         <div style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: '10px',
-                          flexWrap: 'wrap',
-                          gap: '8px'
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(5, 1fr)',
+                          gap: '8px',
+                          background: 'var(--bg-main)',
+                          padding: '10px 14px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: '0.78rem',
+                          textAlign: 'center'
                         }}>
                           <div>
-                            <h3 style={{ fontSize: '1rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <Calendar size={18} color="#4f46e5" />
-                              Récord de Ausencias por Asignatura
-                            </h3>
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              Resumen oficial de inasistencias acumuladas por materia en el ciclo lectivo.
+                            <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem', fontWeight: 600 }}>TOTAL LECCIONES</div>
+                            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }}>{totalLessonsSum}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#16a34a', fontSize: '0.68rem', fontWeight: 700 }}>PRESENTES</div>
+                            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#16a34a' }}>{totalPresentsSum}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#2563eb', fontSize: '0.68rem', fontWeight: 700 }}>JUSTIFICADAS</div>
+                            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#2563eb' }}>{totalExcusedSum}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#dc2626', fontSize: '0.68rem', fontWeight: 700 }}>INJUSTIFICADAS</div>
+                            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#dc2626' }}>{totalEffectiveFaltasSum}</div>
+                          </div>
+                          <div>
+                            <div style={{ color: '#7c3aed', fontSize: '0.68rem', fontWeight: 700 }}>CONDUCTA</div>
+                            <div style={{ fontWeight: 800, fontSize: '0.95rem', color: conductGrade >= 70 ? '#16a34a' : '#dc2626' }}>
+                              {conductGrade} pts
                             </div>
                           </div>
-                          <span className="badge" style={{ background: 'var(--bg-main)', border: '1px solid var(--border-subtle)', fontSize: '0.74rem' }}>
-                            Regla MEP: 2 tardías = 1 injustificada • Escapes suman a injustificadas
-                          </span>
                         </div>
-
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
-                          <thead>
-                            <tr style={{ background: 'var(--bg-main)', borderBottom: '2px solid var(--border-subtle)' }}>
-                              <th style={{ padding: '10px 14px' }}>Materia</th>
-                              <th style={{ padding: '10px 14px', textAlign: 'center', color: '#f59e0b' }}>Ausencias Justificadas</th>
-                              <th style={{ padding: '10px 14px', textAlign: 'center', color: '#ef4444', fontWeight: 800 }}>Total de Injustificadas</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {studentAttendanceStats.map((stat) => (
-                              <tr key={stat.asgId} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                                <td style={{ padding: '10px 14px', fontWeight: 700 }}>{stat.subjectName}</td>
-                                <td style={{ padding: '10px 14px', textAlign: 'center', color: stat.excused > 0 ? '#f59e0b' : 'var(--text-muted)', fontWeight: 600 }}>
-                                  {stat.excused}
-                                </td>
-                                <td style={{ padding: '10px 14px', textAlign: 'center' }}>
-                                  <span className="badge" style={{
-                                    background: stat.effectiveFaltas > 0 ? 'var(--badge-unexcused-bg)' : 'transparent',
-                                    color: stat.effectiveFaltas > 0 ? 'var(--badge-unexcused-text)' : 'var(--text-muted)',
-                                    fontSize: '0.82rem',
-                                    fontWeight: 800,
-                                    padding: '3px 12px'
-                                  }}>
-                                    {stat.effectiveFaltas}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                          <tfoot>
-                            <tr style={{ background: 'var(--bg-main)', borderTop: '2px solid var(--border-subtle)', fontWeight: 800 }}>
-                              <td style={{ padding: '12px 14px' }}>Total General:</td>
-                              <td style={{ padding: '12px 14px', textAlign: 'center', color: '#f59e0b', fontSize: '0.95rem' }}>
-                                {totalExcusedSum}
-                              </td>
-                              <td style={{ padding: '12px 14px', textAlign: 'center', color: '#ef4444', fontSize: '0.95rem' }}>
-                                <span className="badge" style={{
-                                  background: totalEffectiveFaltasSum > 0 ? 'var(--badge-unexcused-bg)' : 'transparent',
-                                  color: totalEffectiveFaltasSum > 0 ? 'var(--badge-unexcused-text)' : 'var(--text-muted)',
-                                  fontSize: '0.85rem',
-                                  fontWeight: 900,
-                                  padding: '4px 14px'
-                                }}>
-                                  {totalEffectiveFaltasSum}
-                                </span>
-                              </td>
-                            </tr>
-                          </tfoot>
-                        </table>
                       </div>
 
                       {/* Firmas Institucionales */}

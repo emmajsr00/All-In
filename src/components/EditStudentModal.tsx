@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Edit3, Search, CheckCircle2, AlertCircle, X, Loader2, ArrowRightLeft, Layers } from 'lucide-react';
+import { Edit3, Search, CheckCircle2, AlertCircle, X, Loader2, ArrowRightLeft, Layers, Users } from 'lucide-react';
 import type { Student, AccommodationType, Group } from '../types';
 import { db } from '../db';
 
@@ -20,8 +20,12 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
   const [firstName, setFirstName] = useState(student.firstName);
   const [firstLastName, setFirstLastName] = useState(student.firstLastName);
   const [secondLastName, setSecondLastName] = useState(student.secondLastName || '');
+  const [studentEmail, setStudentEmail] = useState(student.studentEmail || '');
   const [accommodation, setAccommodation] = useState<AccommodationType>(student.accommodation || 'NONE');
+  const [guardianName, setGuardianName] = useState(student.guardianName || '');
   const [parentContact, setParentContact] = useState(student.parentContact || '');
+  const [guardianRelation, setGuardianRelation] = useState(student.guardianRelation || '');
+  const [guardianEmail, setGuardianEmail] = useState(student.guardianEmail || '');
   const [selectedGroupId, setSelectedGroupId] = useState(student.groupId);
   const [availableGroups, setAvailableGroups] = useState<Group[]>(groups || []);
   const [isLoadingApi, setIsLoadingApi] = useState(false);
@@ -169,9 +173,13 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
         firstLastName: firstLastName.trim(),
         secondLastName: secondLastName.trim(),
         firstName: firstName.trim(),
+        studentEmail: studentEmail.trim() || undefined,
         groupId: selectedGroupId,
         accommodation,
-        parentContact: parentContact.trim() || undefined
+        guardianName: guardianName.trim() || undefined,
+        parentContact: parentContact.trim() || undefined,
+        guardianRelation: guardianRelation.trim() || undefined,
+        guardianEmail: guardianEmail.trim() || undefined
       });
 
       onStudentUpdated();
@@ -413,51 +421,161 @@ export const EditStudentModal: React.FC<EditStudentModalProps> = ({
             />
           </div>
 
-          {/* Adecuación Curricular */}
-          <div>
-            <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '5px' }}>
-              Adecuación Curricular:
-            </label>
-            <select
-              value={accommodation}
-              onChange={(e) => setAccommodation(e.target.value as AccommodationType)}
-              style={{
-                width: '100%',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-main)',
-                fontSize: '0.9rem'
-              }}
-            >
-              <option value="NONE">Sin Adecuación Curricular</option>
-              <option value="NON_SIGNIFICANT">No Significativa (Acompañamiento / Tiempo)</option>
-              <option value="SIGNIFICANT">Significativa (Contenidos Priorizados)</option>
-              <option value="ACCESS">De Acceso (Materiales Adaptados / Movilidad)</option>
-            </select>
+          {/* Correo del Estudiante y Adecuación Curricular */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '5px' }}>
+                Correo del Estudiante:
+              </label>
+              <input
+                type="email"
+                placeholder="Ej: estudiante@est.mep.go.cr"
+                value={studentEmail}
+                onChange={(e) => setStudentEmail(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.88rem'
+                }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '5px' }}>
+                Adecuación Curricular:
+              </label>
+              <select
+                value={accommodation}
+                onChange={(e) => setAccommodation(e.target.value as AccommodationType)}
+                style={{
+                  width: '100%',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.88rem'
+                }}
+              >
+                <option value="NONE">Sin Adecuación Curricular</option>
+                <option value="NON_SIGNIFICANT">No Significativa (Acompañamiento / Tiempo)</option>
+                <option value="SIGNIFICANT">Significativa (Contenidos Priorizados)</option>
+                <option value="ACCESS">De Acceso (Materiales Adaptados / Movilidad)</option>
+              </select>
+            </div>
           </div>
 
-          {/* Contacto Encargado */}
-          <div>
-            <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '5px' }}>
-              Contacto de Encargado Legal / Teléfono:
-            </label>
-            <input
-              type="text"
-              placeholder="Ej: 8888-8888 / Mamá: María Pérez"
-              value={parentContact}
-              onChange={(e) => setParentContact(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '9px 12px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-main)',
-                fontSize: '0.9rem'
-              }}
-            />
+          {/* Datos del Encargado Legal */}
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: '10px',
+            background: 'var(--bg-main)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}>
+            <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0284c7', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Users size={15} />
+              <span>Datos del Encargado Legal</span>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Nombre del Encargado:
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: María Elena Pérez Rojas"
+                value={guardianName}
+                onChange={(e) => setGuardianName(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.88rem'
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                  Contacto / Teléfono:
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 8888-8888"
+                  value={parentContact}
+                  onChange={(e) => setParentContact(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.88rem'
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                  Parentesco:
+                </label>
+                <select
+                  value={guardianRelation}
+                  onChange={(e) => setGuardianRelation(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.88rem'
+                  }}
+                >
+                  <option value="">Seleccionar parentesco...</option>
+                  <option value="Madre">Madre</option>
+                  <option value="Padre">Padre</option>
+                  <option value="Abuelo(a)">Abuelo(a)</option>
+                  <option value="Tío(a)">Tío(a)</option>
+                  <option value="Hermano(a)">Hermano(a)</option>
+                  <option value="Encargado Legal">Encargado Legal</option>
+                  <option value="Otro">Otro</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Correo del Encargado:
+              </label>
+              <input
+                type="email"
+                placeholder="Ej: encargado@gmail.com"
+                value={guardianEmail}
+                onChange={(e) => setGuardianEmail(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '9px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.88rem'
+                }}
+              />
+            </div>
           </div>
 
           {/* Botones de Acción */}

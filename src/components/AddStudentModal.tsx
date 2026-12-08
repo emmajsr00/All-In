@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { UserPlus, Search, CheckCircle2, AlertCircle, X, Loader2, Sparkles, AlertTriangle } from 'lucide-react';
-import type { Student, AccommodationType } from '../types';
+import { UserPlus, Search, CheckCircle2, AlertCircle, X, Loader2, Sparkles, AlertTriangle, Layers, Users } from 'lucide-react';
+import type { Student, AccommodationType, Group } from '../types';
 import { db } from '../db';
 
 interface AddStudentModalProps {
   groupId: string;
+  availableGroups?: Group[];
   existingStudents: Student[];
   onClose: () => void;
   onStudentAdded: (newStudent: Student) => void;
@@ -12,21 +13,28 @@ interface AddStudentModalProps {
 
 export const AddStudentModal: React.FC<AddStudentModalProps> = ({
   groupId,
+  availableGroups,
   existingStudents,
   onClose,
   onStudentAdded
 }) => {
+  const [selectedGroupId, setSelectedGroupId] = useState(groupId);
   const [idNumber, setIdNumber] = useState('');
   const [firstName, setFirstName] = useState('');
   const [firstLastName, setFirstLastName] = useState('');
   const [secondLastName, setSecondLastName] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
   const [accommodation, setAccommodation] = useState<AccommodationType>('NONE');
+  const [guardianName, setGuardianName] = useState('');
   const [parentContact, setParentContact] = useState('');
+  const [guardianRelation, setGuardianRelation] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
   const [isForeigner, setIsForeigner] = useState(false); // DIMEX / Pasaporte
 
   const [isLoadingApi, setIsLoadingApi] = useState(false);
   const [apiMessage, setApiMessage] = useState<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Formato tipo título (capitalizar nombres)
   const formatWord = (str: string) => {
@@ -131,37 +139,52 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
     }
   };
 
-  // Validar y guardar estudiante
+  // Validar y guardar estudiante (todos los campos son obligatorios)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     const cleanCedula = idNumber.trim();
     if (!cleanCedula) {
-      alert('Debes ingresar la cédula o identificación del estudiante.');
+      setFormError('Debes ingresar la cédula o identificación del estudiante.');
       return;
     }
 
-    if (!firstLastName.trim() || !firstName.trim()) {
-      alert('Debes ingresar al menos el primer apellido y el nombre del estudiante.');
+    if (!firstLastName.trim() || !secondLastName.trim() || !firstName.trim()) {
+      setFormError('Debes completar primer apellido, segundo apellido y nombre(s) del estudiante.');
+      return;
+    }
+
+    if (!studentEmail.trim()) {
+      setFormError('Debes ingresar el correo electrónico del estudiante.');
+      return;
+    }
+
+    if (!guardianName.trim() || !parentContact.trim() || !guardianRelation.trim() || !guardianEmail.trim()) {
+      setFormError('Debes completar todos los datos del encargado legal (nombre, contacto, parentesco y correo).');
       return;
     }
 
     // Validar duplicado en toda la base de datos
     const isDup = await checkDuplicateCedula(cleanCedula);
     if (isDup) {
-      alert(`No se puede guardar: Ya existe un estudiante registrado con la cédula ${cleanCedula} en el sistema.`);
+      setFormError(`No se puede guardar: Ya existe un estudiante registrado con la cédula ${cleanCedula} en el sistema.`);
       return;
     }
 
     const newStudent: Student = {
       id: `std-${Date.now()}`,
-      groupId,
+      groupId: selectedGroupId || groupId,
       idNumber: cleanCedula,
       firstLastName: firstLastName.trim(),
       secondLastName: secondLastName.trim(),
       firstName: firstName.trim(),
+      studentEmail: studentEmail.trim(),
       accommodation,
-      parentContact: parentContact.trim() || undefined
+      guardianName: guardianName.trim(),
+      parentContact: parentContact.trim(),
+      guardianRelation: guardianRelation.trim(),
+      guardianEmail: guardianEmail.trim()
     };
 
     // Agregar a la base de datos Dexie
@@ -233,7 +256,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
             <div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Agregar Nuevo Estudiante</h3>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Consulta oficial de identificación y registro de estudiantes
+                Todos los campos marcados con <strong style={{ color: '#ef4444' }}>*</strong> son obligatorios
               </p>
             </div>
           </div>
@@ -243,11 +266,60 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Banner de Error de Validación */}
+          {formError && (
+            <div style={{
+              padding: '10px 14px',
+              borderRadius: '8px',
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#ef4444'
+            }}>
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Selector de Sección cuando se matricula desde el Padrón General */}
+          {availableGroups && availableGroups.length > 0 && (
+            <div style={{
+              background: 'var(--bg-surface)',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1px solid var(--border-subtle)'
+            }}>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                <Layers size={14} color="#4f46e5" />
+                Sección / Grupo de Matrícula: *
+              </label>
+              <select
+                value={selectedGroupId}
+                onChange={(e) => setSelectedGroupId(e.target.value)}
+                required
+                className="input-field"
+                style={{ width: '100%', padding: '8px 10px', fontSize: '0.85rem', fontWeight: 600 }}
+              >
+                {[...availableGroups]
+                  .sort((a, b) => a.grade - b.grade || a.sectionCode.localeCompare(b.sectionCode, undefined, { numeric: true }))
+                  .map(grp => (
+                    <option key={grp.id} value={grp.id}>
+                      {grp.groupName ? `${grp.groupName} (${grp.sectionCode})` : `Sección ${grp.sectionCode} (${grp.grade}°)`}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+
           {/* Campo Cédula con Botón de Búsqueda */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
               <label style={{ fontSize: '0.8rem', fontWeight: 700 }}>
-                Cédula o Identificación {isForeigner ? '(DIMEX / Extranjero)' : '(Nacional 9 dígitos)'}:
+                Cédula o Identificación {isForeigner ? '(DIMEX / Extranjero)' : '(Nacional 9 dígitos)'}: *
               </label>
               <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
                 <input
@@ -264,6 +336,7 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                 type="text"
                 placeholder={isForeigner ? "Ej. 155800012345 (DIMEX)" : "Ej. 208120021 o 2-0812-0021"}
                 value={idNumber}
+                required
                 onChange={(e) => {
                   const val = e.target.value;
                   setIdNumber(val);
@@ -372,13 +445,14 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
 
             <div>
               <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
-                Segundo Apellido:
+                Segundo Apellido: *
               </label>
               <input
                 type="text"
                 placeholder="Ej. Richmond"
                 value={secondLastName}
                 onChange={(e) => setSecondLastName(e.target.value)}
+                required
                 style={{
                   width: '100%',
                   padding: '8px 12px',
@@ -414,15 +488,18 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
             />
           </div>
 
-          {/* Información Adicional: Adecuación y Contacto */}
+          {/* Correo del Estudiante y Adecuación */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
               <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
-                Adecuación Curricular:
+                Correo del Estudiante: *
               </label>
-              <select
-                value={accommodation}
-                onChange={(e) => setAccommodation(e.target.value as AccommodationType)}
+              <input
+                type="email"
+                placeholder="Ej. estudiante@est.mep.go.cr"
+                value={studentEmail}
+                onChange={(e) => setStudentEmail(e.target.value)}
+                required
                 style={{
                   width: '100%',
                   padding: '8px 12px',
@@ -430,7 +507,27 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                   border: '1px solid var(--border-subtle)',
                   background: 'var(--bg-main)',
                   color: 'var(--text-main)',
-                  fontSize: '0.82rem'
+                  fontSize: '0.84rem'
+                }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Adecuación Curricular: *
+              </label>
+              <select
+                value={accommodation}
+                onChange={(e) => setAccommodation(e.target.value as AccommodationType)}
+                required
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-main)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.84rem'
                 }}
               >
                 <option value="NONE">Ninguna</option>
@@ -439,16 +536,33 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                 <option value="ACCESS">De Acceso (Física / Sensorial)</option>
               </select>
             </div>
+          </div>
+
+          {/* Datos del Encargado Legal */}
+          <div style={{
+            padding: '12px 14px',
+            borderRadius: '10px',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0284c7', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Users size={14} />
+              <span>Datos del Encargado Legal (Obligatorios)</span>
+            </div>
 
             <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
-                Contacto de Encargado (Teléfono/Nombre):
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Nombre del Encargado: *
               </label>
               <input
                 type="text"
-                placeholder="Ej. 8888-9999 / Madre"
-                value={parentContact}
-                onChange={(e) => setParentContact(e.target.value)}
+                placeholder="Ej. María Elena Pérez Rojas"
+                value={guardianName}
+                onChange={(e) => setGuardianName(e.target.value)}
+                required
                 style={{
                   width: '100%',
                   padding: '8px 12px',
@@ -456,7 +570,82 @@ export const AddStudentModal: React.FC<AddStudentModalProps> = ({
                   border: '1px solid var(--border-subtle)',
                   background: 'var(--bg-main)',
                   color: 'var(--text-main)',
-                  fontSize: '0.82rem'
+                  fontSize: '0.84rem'
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                  Contacto / Teléfono: *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. 8888-9999"
+                  value={parentContact}
+                  onChange={(e) => setParentContact(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.84rem'
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                  Parentesco: *
+                </label>
+                <select
+                  value={guardianRelation}
+                  onChange={(e) => setGuardianRelation(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.84rem'
+                  }}
+                >
+                  <option value="">Seleccionar parentesco...</option>
+                  <option value="Madre">Madre</option>
+                  <option value="Padre">Padre</option>
+                  <option value="Abuelo(a)">Abuelo(a)</option>
+                  <option value="Tío(a)">Tío(a)</option>
+                  <option value="Hermano(a)">Hermano(a)</option>
+                  <option value="Encargado Legal">Encargado Legal</option>
+                  <option value="Otro">Otro</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Correo del Encargado: *
+              </label>
+              <input
+                type="email"
+                placeholder="Ej. encargado@gmail.com"
+                value={guardianEmail}
+                onChange={(e) => setGuardianEmail(e.target.value)}
+                required
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-main)',
+                  color: 'var(--text-main)',
+                  fontSize: '0.84rem'
                 }}
               />
             </div>

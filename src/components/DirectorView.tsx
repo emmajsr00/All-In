@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
   Users,
@@ -35,7 +35,8 @@ import {
   Sparkles,
   Phone,
   Image,
-  Globe
+  Globe,
+  ArrowRightLeft
 } from 'lucide-react';
 import type {
   Group,
@@ -49,7 +50,11 @@ import type {
   Institution,
   ClassSession,
   SessionStudentDetail,
-  ScheduleItem
+  ScheduleItem,
+  TaskGrade,
+  ExamGrade,
+  ProjectGrade,
+  PortfolioGrade
 } from '../types';
 import { db } from '../db';
 import { queryCostaRicaId } from '../utils/crIdentification';
@@ -59,6 +64,9 @@ import { ImportStudentsModal } from './ImportStudentsModal';
 import { ConfirmModal } from './ConfirmModal';
 import { TeacherScheduleBuilder } from './TeacherScheduleBuilder';
 import { SectionReportModal } from './SectionReportModal';
+import { NewAcademicYearModal } from './NewAcademicYearModal';
+import { ChangeSectionModal } from './ChangeSectionModal';
+import { StudentProfileModal } from './StudentProfileModal';
 
 interface DirectorViewProps {
   institutionId: string;
@@ -72,6 +80,15 @@ interface DirectorViewProps {
   students: Student[];
   evaluationConfigs: EvaluationConfig[];
   schedules?: ScheduleItem[];
+  sessions?: ClassSession[];
+  sessionDetails?: SessionStudentDetail[];
+  taskGrades?: TaskGrade[];
+  examGrades?: ExamGrade[];
+  projectGrades?: ProjectGrade[];
+  portfolioGrades?: PortfolioGrade[];
+  activeTab?: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY';
+  onChangeTab?: (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY') => void;
+  openManageInstTrigger?: number;
   onOpenGroupGradebook: (assignment: TeacherAssignment) => void;
   onDataChanged?: () => void;
 }
@@ -88,11 +105,89 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   students,
   evaluationConfigs,
   schedules = [],
+  sessions = [],
+  sessionDetails = [],
+  taskGrades = [],
+  examGrades = [],
+  projectGrades = [],
+  portfolioGrades = [],
+  activeTab: controlledTab,
+  onChangeTab,
+  openManageInstTrigger = 0,
   onOpenGroupGradebook,
   onDataChanged
 }) => {
-  const [activeTab, setActiveTab] = useState<'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES'>('ACADEMIC');
-  const [academicViewMode, setAcademicViewMode] = useState<'BY_SECTION' | 'BY_TEACHER'>('BY_SECTION');
+  const [internalTab, setInternalTab] = useState<'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY'>('ACADEMIC');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY') => {
+    setInternalTab(tab);
+    if (onChangeTab) onChangeTab(tab);
+  };
+  const [academicViewMode, setAcademicViewModeState] = useState<'BY_SECTION' | 'BY_TEACHER'>(() => {
+    const saved = localStorage.getItem('allin_nav_director_academic_mode');
+    return saved === 'BY_TEACHER' ? 'BY_TEACHER' : 'BY_SECTION';
+  });
+  const setAcademicViewMode = (mode: 'BY_SECTION' | 'BY_TEACHER') => {
+    setAcademicViewModeState(mode);
+    localStorage.setItem('allin_nav_director_academic_mode', mode);
+  };
+
+  // Estados para Padrón General de Estudiantes
+  const [studentRegistrySearch, setStudentRegistrySearch] = useState('');
+  const [studentRegistryGradeFilter, setStudentRegistryGradeFilter] = useState<number | 'ALL'>('ALL');
+  const [studentRegistrySectionFilter, setStudentRegistrySectionFilter] = useState<string | 'ALL'>('ALL');
+  const [studentRegistryStatusFilter, setStudentRegistryStatusFilter] = useState<string | 'ALL'>('ALL');
+  const [selectedStudentIdsForBatch, setSelectedStudentIdsForBatch] = useState<string[]>([]);
+  
+  // Modales de Alumnos: Perfil/Expediente y Cambio de Sección
+  const [viewingProfileStudent, setViewingProfileStudent] = useState<Student | null>(null);
+  const [changeSectionModalData, setChangeSectionModalData] = useState<{
+    isOpen: boolean;
+    students: Student[];
+    sourceGroup?: Group;
+  }>({
+    isOpen: false,
+    students: []
+  });
+
+  // Modal de Nuevo Año Lectivo y Promoción
+  const [isNewAcademicYearOpen, setIsNewAcademicYearOpen] = useState(false);
+  const [activeAcademicYear, setActiveAcademicYear] = useState<number>(() => {
+    const saved = localStorage.getItem('allin_selected_academic_year');
+    if (saved) {
+      const num = Number(saved);
+      if (!isNaN(num) && num > 2000) return num;
+    }
+    // Si los grupos tienen un año predominante, usarlo, o 2026
+    const groupYears = groups.map(g => g.year).filter(Boolean);
+    if (groupYears.length > 0) {
+      return groupYears[0];
+    }
+    return 2026;
+  });
+
+  // Años disponibles según los grupos existentes en la institución
+  const availableYears: number[] = useMemo(() => {
+    const years = new Set<number>();
+    groups.forEach(g => {
+      if (g.year) years.add(g.year);
+    });
+    years.add(2026);
+    if (activeAcademicYear) years.add(activeAcademicYear);
+    return Array.from(years).sort((a, b) => b - a);
+  }, [groups, activeAcademicYear]);
+
+  // Si el activeAcademicYear no tiene ninguna sección pero hay secciones en otro año, sincronizar
+  useEffect(() => {
+    if (groups.length > 0) {
+      const hasSectionsInActiveYear = groups.some(g => (g.year || 2026) === activeAcademicYear);
+      if (!hasSectionsInActiveYear) {
+        const firstAvailableYear = groups[0].year || 2026;
+        setActiveAcademicYear(firstAvailableYear);
+        localStorage.setItem('allin_selected_academic_year', firstAvailableYear.toString());
+      }
+    }
+  }, [groups, activeAcademicYear]);
 
   const isUniversity = institutionType === 'UNIVERSITY';
   const isSchool = institutionType === 'SCHOOL';
@@ -138,6 +233,12 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
 
   // Filtrado reactivo de Secciones / Grupos
   const filteredGroups = groups.filter(grp => {
+    // Filtro por Año Lectivo Activo (o sin año para retrocompatibilidad con 2026)
+    const grpYear = grp.year || 2026;
+    if (activeAcademicYear && grpYear !== activeAcademicYear) {
+      return false;
+    }
+
     if (selectedGradeFilter !== 'ALL' && grp.grade !== selectedGradeFilter) {
       return false;
     }
@@ -171,7 +272,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         const sub = subjects.find(s => s.id === a.subjectId);
         const tch = teachers.find(t => t.id === a.teacherId);
         return (sub && sub.name.toLowerCase().includes(q)) ||
-               (tch && tch.name.toLowerCase().includes(q));
+          (tch && tch.name.toLowerCase().includes(q));
       });
 
       return codeMatch || nameMatch || specMatch || guideMatch || subjectMatch;
@@ -199,7 +300,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         const sub = subjects.find(s => s.id === asg.subjectId);
         const grp = groups.find(g => g.id === asg.groupId);
         return (sub && (sub.name.toLowerCase().includes(q) || sub.code.toLowerCase().includes(q))) ||
-               (grp && (grp.sectionCode.toLowerCase().includes(q) || (grp.groupName && grp.groupName.toLowerCase().includes(q))));
+          (grp && (grp.sectionCode.toLowerCase().includes(q) || (grp.groupName && grp.groupName.toLowerCase().includes(q))));
       });
 
       return nameMatch || emailMatch || titleMatch || subjectMatch;
@@ -235,6 +336,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
 
   // Modal Ver Nómina de Estudiantes
   const [viewingGroup, setViewingGroup] = useState<Group | null>(null);
+  const [isAddStudentDirectOpen, setIsAddStudentDirectOpen] = useState(false);
 
   // Modales de Gestión de Estudiantes desde la Sección
   const [importingGroupId, setImportingGroupId] = useState<string | null>(null);
@@ -278,6 +380,12 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   // Estados para Administrar Institución (Foto, nombre, circuito, regional, etc.)
   const [institutionData, setInstitutionData] = useState<Institution | null>(null);
   const [isManageInstitutionOpen, setIsManageInstitutionOpen] = useState(false);
+
+  useEffect(() => {
+    if (openManageInstTrigger > 0) {
+      setIsManageInstitutionOpen(true);
+    }
+  }, [openManageInstTrigger]);
   const [instName, setInstName] = useState(institutionName);
   const [instLogoUrl, setInstLogoUrl] = useState('');
   const [instCode, setInstCode] = useState('');
@@ -388,7 +496,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
             type: 'danger',
             isAlertOnly: true,
             confirmText: 'Entendido',
-            onConfirm: () => {}
+            onConfirm: () => { }
           });
         }
       }
@@ -791,6 +899,66 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* Selector de Ciclo Lectivo Activo */}
+            <div style={{
+              background: 'var(--bg-card)',
+              padding: '6px 12px',
+              borderRadius: '12px',
+              border: '1.5px solid rgba(79, 70, 229, 0.4)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}>
+              <Calendar size={16} color="#4f46e5" />
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Ciclo Lectivo</span>
+                <select
+                  value={activeAcademicYear}
+                  onChange={(e) => {
+                    const y = Number(e.target.value);
+                    setActiveAcademicYear(y);
+                    localStorage.setItem('allin_selected_academic_year', y.toString());
+                  }}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    fontWeight: 800,
+                    fontSize: '0.92rem',
+                    color: '#4f46e5',
+                    cursor: 'pointer',
+                    outline: 'none'
+                  }}
+                >
+                  {availableYears.map(yr => (
+                    <option key={yr} value={yr} style={{ background: 'var(--bg-surface)', color: 'var(--text-main)' }}>
+                      Año {yr} {yr === activeAcademicYear ? '(Activo)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Botón de Apertura de Nuevo Ciclo Lectivo y Promoción */}
+            <button
+              type="button"
+              onClick={() => setIsNewAcademicYearOpen(true)}
+              className="btn btn-primary btn-sm"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontWeight: 800,
+                padding: '10px 14px',
+                background: 'linear-gradient(135deg, #10b981, #059669)',
+                borderColor: '#10b981',
+                boxShadow: '0 4px 12px rgba(16, 185, 129, 0.25)'
+              }}
+              title="Aperturar un nuevo ciclo lectivo y promover a estudiantes aprobados al nivel superior"
+            >
+              <Sparkles size={16} />
+              <span>Nuevo Año Lectivo</span>
+            </button>
+
             {/* Botón Administrar Institución */}
             <button
               type="button"
@@ -831,43 +999,50 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         </div>
       </div>
 
-      {/* Selector de Pestañas de Dirección */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '12px', flexWrap: 'wrap' }}>
-        <button
-          onClick={() => setActiveTab('ACADEMIC')}
-          className={`btn ${activeTab === 'ACADEMIC' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-        >
-          <Layers size={16} />
-          <span>Gestión de {unitPlural} y Cargas ({groups.length})</span>
-        </button>
+      {/* Indicador Contextual del Módulo Activo (Menú completo en la barra lateral izquierda) */}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '10px',
+        padding: '10px 16px',
+        borderRadius: '12px',
+        background: 'var(--bg-card)',
+        border: '1px solid var(--border-subtle)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            Módulo Activo:
+          </span>
+          <span className="badge" style={{
+            background:
+              activeTab === 'STUDENTS_REGISTRY' ? 'rgba(2, 132, 199, 0.14)' :
+              activeTab === 'SUPERVISION' ? 'rgba(16, 185, 129, 0.14)' :
+              activeTab === 'STAFF' ? 'rgba(139, 92, 246, 0.14)' :
+              activeTab === 'SCHEDULES' ? 'rgba(245, 158, 11, 0.14)' :
+              'rgba(79, 70, 229, 0.14)',
+            color:
+              activeTab === 'STUDENTS_REGISTRY' ? '#0284c7' :
+              activeTab === 'SUPERVISION' ? '#059669' :
+              activeTab === 'STAFF' ? '#7c3aed' :
+              activeTab === 'SCHEDULES' ? '#d97706' :
+              '#4f46e5',
+            fontWeight: 800,
+            fontSize: '0.82rem',
+            padding: '4px 12px'
+          }}>
+            {activeTab === 'ACADEMIC' && `Gestión de ${unitPlural} y Cargas`}
+            {activeTab === 'STUDENTS_REGISTRY' && 'Padrón General de Estudiantes'}
+            {activeTab === 'SUPERVISION' && 'Supervisión de Calificaciones'}
+            {activeTab === 'STAFF' && 'Personal de la Institución'}
+            {activeTab === 'SCHEDULES' && 'Creador de Horarios'}
+          </span>
+        </div>
 
-        <button
-          onClick={() => setActiveTab('SUPERVISION')}
-          className={`btn ${activeTab === 'SUPERVISION' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-        >
-          <TrendingUp size={16} />
-          <span>Supervisión de Calificaciones ({assignments.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('STAFF')}
-          className={`btn ${activeTab === 'STAFF' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-        >
-          <Users size={16} />
-          <span>Personal de la Institución ({institutionStaff.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('SCHEDULES')}
-          className={`btn ${activeTab === 'SCHEDULES' ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-        >
-          <Clock size={16} />
-          <span>Creador de Horarios</span>
-        </button>
+        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          Usa el menú lateral izquierdo para navegar entre módulos
+        </span>
       </div>
 
       {/* PESTAÑA 1: GESTIÓN DE SECCIONES Y CARGAS ACADÉMICAS */}
@@ -2075,6 +2250,663 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           onDataChanged={onDataChanged}
         />
       )}
+
+      {/* PESTAÑA 5: PADRÓN GENERAL DE ESTUDIANTES Y MATRÍCULA */}
+      {activeTab === 'STUDENTS_REGISTRY' && (() => {
+        // Estudiantes que pertenecen a las secciones de esta institución
+        const instGroupMap = new Map(groups.map(g => [g.id, g]));
+        const instStudents = students.filter(s => instGroupMap.has(s.groupId));
+
+        // Filtrado por buscador, nivel, sección y estado
+        const filteredRegistryStudents = instStudents.filter(st => {
+          const grp = instGroupMap.get(st.groupId);
+          const grpYear = grp?.year || 2026;
+          
+          // Filtro por año lectivo activo
+          if (activeAcademicYear && grpYear !== activeAcademicYear) {
+            return false;
+          }
+
+          // Filtro por nivel/grado
+          if (studentRegistryGradeFilter !== 'ALL' && grp?.grade !== studentRegistryGradeFilter) {
+            return false;
+          }
+
+          // Filtro por sección específica
+          if (studentRegistrySectionFilter !== 'ALL' && st.groupId !== studentRegistrySectionFilter) {
+            return false;
+          }
+
+          // Filtro por estado
+          if (studentRegistryStatusFilter !== 'ALL') {
+            const currentStatus = st.status || 'ACTIVE';
+            if (currentStatus !== studentRegistryStatusFilter) return false;
+          }
+
+          // Buscador de texto (incluye datos del encargado)
+          if (studentRegistrySearch.trim()) {
+            const q = studentRegistrySearch.toLowerCase().trim();
+            const fullName = `${st.firstLastName} ${st.secondLastName} ${st.firstName}`.toLowerCase();
+            const idNumber = st.idNumber.toLowerCase();
+            const secCode = grp ? grp.sectionCode.toLowerCase() : '';
+            const guardianInfo = `${st.studentEmail || ''} ${st.guardianName || ''} ${st.parentContact || ''} ${st.guardianRelation || ''} ${st.guardianEmail || ''}`.toLowerCase();
+            return fullName.includes(q) || idNumber.includes(q) || secCode.includes(q) || guardianInfo.includes(q);
+          }
+
+          return true;
+        }).sort((a, b) => {
+          const grpA = instGroupMap.get(a.groupId);
+          const grpB = instGroupMap.get(b.groupId);
+
+          // 1. Ordenar primero por grado (7°, 8°, 9°, 10°, 11°, 12°...)
+          const gradeA = grpA ? grpA.grade : 9999;
+          const gradeB = grpB ? grpB.grade : 9999;
+          if (gradeA !== gradeB) return gradeA - gradeB;
+
+          // 2. Ordenar por código de sección de forma natural (7-1, 7-2, ..., 7-10, 12-1)
+          const secA = grpA ? grpA.sectionCode : 'ZZZ';
+          const secB = grpB ? grpB.sectionCode : 'ZZZ';
+          const secCmp = secA.localeCompare(secB, 'es', { numeric: true, sensitivity: 'base' });
+          if (secCmp !== 0) return secCmp;
+
+          // 3. Dentro de cada sección, ordenar alfabéticamente por apellidos y nombre
+          const nameA = `${a.firstLastName} ${a.secondLastName || ''} ${a.firstName}`.trim();
+          const nameB = `${b.firstLastName} ${b.secondLastName || ''} ${b.firstName}`.trim();
+          return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
+        });
+
+        const sortedGroupsForFilter = [...filteredGroups].sort((a, b) => {
+          if (a.grade !== b.grade) return a.grade - b.grade;
+          return a.sectionCode.localeCompare(b.sectionCode, 'es', { numeric: true, sensitivity: 'base' });
+        });
+
+        const activeCount = instStudents.filter(s => (s.status || 'ACTIVE') === 'ACTIVE').length;
+        const transferredCount = instStudents.filter(s => s.status === 'TRANSFERRED').length;
+        const withdrawnCount = instStudents.filter(s => s.status === 'WITHDRAWN').length;
+
+        const handleToggleSelectStudent = (id: string) => {
+          setSelectedStudentIdsForBatch(prev =>
+            prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+          );
+        };
+
+        const handleSelectAllFiltered = (checked: boolean) => {
+          if (checked) {
+            setSelectedStudentIdsForBatch(filteredRegistryStudents.map(s => s.id));
+          } else {
+            setSelectedStudentIdsForBatch([]);
+          }
+        };
+
+        const selectedBatchStudents = instStudents.filter(s => selectedStudentIdsForBatch.includes(s.id));
+
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* Header del Padrón y Acciones Rápidas */}
+            <div className="glass-panel" style={{
+              padding: '20px 24px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '16px',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: '16px'
+            }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <GraduationCap size={22} color="#0284c7" />
+                  <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
+                    Padrón General de Estudiantes • Ciclo {activeAcademicYear}
+                  </h2>
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                  Nómina unificada de toda la institución. Traslada estudiantes de sección de forma individual o masiva y consulta sus expedientes.
+                </p>
+              </div>
+
+              {/* Botones de acción masiva */}
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {selectedBatchStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangeSectionModalData({
+                        isOpen: true,
+                        students: selectedBatchStudents
+                      });
+                    }}
+                    className="btn btn-primary btn-sm"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontWeight: 800,
+                      background: 'linear-gradient(135deg, #0ea5e9, #0284c7)',
+                      borderColor: '#0284c7'
+                    }}
+                  >
+                    <ArrowRightLeft size={15} />
+                    <span>Mover {selectedBatchStudents.length} Estudiante(s) de Sección</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsAddStudentDirectOpen(true)}
+                  className="btn btn-primary btn-sm"
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+                >
+                  <Plus size={15} />
+                  <span>+ Matricular Estudiante</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Métricas rápidas de Matrícula */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+              <div style={{ background: 'var(--bg-card)', padding: '14px 18px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Matrícula Total Activa</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#0284c7', marginTop: '2px' }}>{activeCount}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Estudiantes regulares</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-card)', padding: '14px 18px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Secciones Activas</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#4f46e5', marginTop: '2px' }}>{filteredGroups.length}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>En ciclo {activeAcademicYear}</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-card)', padding: '14px 18px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Traslados / Salidas</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#f59e0b', marginTop: '2px' }}>{transferredCount}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>A otros colegios/escuelas</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-card)', padding: '14px 18px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Deserciones / Bajas</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#ef4444', marginTop: '2px' }}>{withdrawnCount}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Retiros confirmados</div>
+              </div>
+            </div>
+
+            {/* Barra de Filtros y Búsqueda */}
+            <div className="glass-panel" style={{
+              padding: '18px 20px',
+              borderRadius: '16px',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-card)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px'
+            }}>
+              {/* Buscador Principal de Ancho Completo (sin cortes) */}
+              <div style={{ position: 'relative', width: '100%' }}>
+                <Search
+                  size={18}
+                  color="#0284c7"
+                  style={{
+                    position: 'absolute',
+                    left: '14px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    pointerEvents: 'none'
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Buscar estudiante por nombre, apellidos, cédula, sección o datos del encargado..."
+                  value={studentRegistrySearch}
+                  onChange={e => setStudentRegistrySearch(e.target.value)}
+                  className="input-field"
+                  style={{
+                    width: '100%',
+                    height: '44px',
+                    padding: '10px 42px 10px 44px',
+                    fontSize: '0.9rem',
+                    fontWeight: 500,
+                    borderRadius: '12px',
+                    background: 'var(--bg-main)',
+                    border: '1.5px solid var(--border-subtle)'
+                  }}
+                />
+                {studentRegistrySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setStudentRegistrySearch('')}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'var(--bg-surface)',
+                      border: 'none',
+                      borderRadius: '6px',
+                      width: '26px',
+                      height: '26px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                      color: 'var(--text-muted)'
+                    }}
+                    title="Limpiar búsqueda"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              {/* Fila de Filtros Selectores */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+                gap: '10px',
+                alignItems: 'center'
+              }}>
+                {/* Filtro de Nivel */}
+                <select
+                  value={studentRegistryGradeFilter}
+                  onChange={e => setStudentRegistryGradeFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                  className="input-field"
+                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                >
+                  <option value="ALL">Todos los Niveles</option>
+                  {availableGrades.map(g => (
+                    <option key={g} value={g}>{getGradeLabel(g)}</option>
+                  ))}
+                </select>
+
+                {/* Filtro de Sección */}
+                <select
+                  value={studentRegistrySectionFilter}
+                  onChange={e => setStudentRegistrySectionFilter(e.target.value)}
+                  className="input-field"
+                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                >
+                  <option value="ALL">Todas las Secciones</option>
+                  {sortedGroupsForFilter.map(grp => (
+                    <option key={grp.id} value={grp.id}>
+                      Sección {grp.sectionCode} ({grp.grade}°)
+                    </option>
+                  ))}
+                </select>
+
+                {/* Filtro de Estado */}
+                <select
+                  value={studentRegistryStatusFilter}
+                  onChange={e => setStudentRegistryStatusFilter(e.target.value)}
+                  className="input-field"
+                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                >
+                  <option value="ALL">Todos los Estados</option>
+                  <option value="ACTIVE">Activos</option>
+                  <option value="TRANSFERRED">Trasladados</option>
+                  <option value="WITHDRAWN">Retirados</option>
+                </select>
+
+                {/* Botón limpiar filtros si hay alguno activo */}
+                {(studentRegistrySearch || studentRegistryGradeFilter !== 'ALL' || studentRegistrySectionFilter !== 'ALL' || studentRegistryStatusFilter !== 'ALL') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentRegistrySearch('');
+                      setStudentRegistryGradeFilter('ALL');
+                      setStudentRegistrySectionFilter('ALL');
+                      setStudentRegistryStatusFilter('ALL');
+                    }}
+                    className="btn btn-secondary btn-sm"
+                    style={{ height: '40px', borderRadius: '10px', fontWeight: 700, justifyContent: 'center' }}
+                  >
+                    <X size={14} />
+                    <span>Limpiar Filtros</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Tabla Principal del Padrón */}
+            <div className="glass-panel" style={{
+              borderRadius: '16px',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-card)',
+              overflow: 'hidden'
+            }}>
+              <div style={{
+                padding: '12px 20px',
+                borderBottom: '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                    Mostrando <strong style={{ color: 'var(--text-main)' }}>{filteredRegistryStudents.length}</strong> estudiantes registrados
+                  </div>
+                  <span className="badge" style={{
+                    background: 'rgba(79, 70, 229, 0.1)',
+                    color: '#4f46e5',
+                    fontSize: '0.72rem',
+                    fontWeight: 700
+                  }}>
+                    <ArrowDownUp size={11} />
+                    Ordenado por Sección (A–Z)
+                  </span>
+                </div>
+                {selectedStudentIdsForBatch.length > 0 && (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0284c7' }}>
+                    {selectedStudentIdsForBatch.length} seleccionados para acción en bloque
+                  </div>
+                )}
+              </div>
+
+              <div style={{ maxHeight: '620px', overflowY: 'auto', overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', minWidth: '940px' }}>
+                  <thead>
+                    <tr style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-subtle)', position: 'sticky', top: 0, zIndex: 2, textAlign: 'left' }}>
+                      <th style={{ padding: '10px 12px', width: '40px', textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={filteredRegistryStudents.length > 0 && selectedStudentIdsForBatch.length === filteredRegistryStudents.length}
+                          onChange={e => handleSelectAllFiltered(e.target.checked)}
+                          style={{ accentColor: '#0284c7', width: '16px', height: '16px' }}
+                        />
+                      </th>
+                      <th style={{ padding: '10px 10px', width: '38px' }}>#</th>
+                      <th style={{ padding: '10px 12px', width: '125px' }}>Sección</th>
+                      <th style={{ padding: '10px 12px', width: '115px' }}>Cédula</th>
+                      <th style={{ padding: '10px 12px' }}>Apellidos y Nombre</th>
+                      <th style={{ padding: '10px 12px' }}>Encargado Legal / Contacto</th>
+                      <th style={{ padding: '10px 12px', width: '120px' }}>Adecuación</th>
+                      <th style={{ padding: '10px 12px', width: '105px' }}>Estado</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right', width: '140px' }}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRegistryStudents.map((st, idx) => {
+                      const grp = instGroupMap.get(st.groupId);
+                      const prevGrp = idx > 0 ? instGroupMap.get(filteredRegistryStudents[idx - 1].groupId) : null;
+                      const isNewSection = idx === 0 || (grp?.id !== prevGrp?.id);
+                      const isSelected = selectedStudentIdsForBatch.includes(st.id);
+
+                      return (
+                        <React.Fragment key={st.id}>
+                          {isNewSection && (
+                            <tr style={{
+                              background: 'linear-gradient(90deg, rgba(79, 70, 229, 0.08) 0%, rgba(14, 165, 233, 0.04) 100%)',
+                              borderTop: idx > 0 ? '2px solid var(--border-subtle)' : undefined,
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>
+                              <td colSpan={9} style={{ padding: '7px 14px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '0.8rem', color: '#4f46e5' }}>
+                                    <Layers size={14} />
+                                    <span>
+                                      {grp
+                                        ? `${grp.groupName ? `${grp.groupName} • ` : ''}Sección ${grp.sectionCode} (${getGradeLabel(grp.grade)})`
+                                        : 'Sin Sección Asignada'}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                    {filteredRegistryStudents.filter(s => s.groupId === st.groupId).length} estudiante(s)
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                          <tr
+                            style={{
+                              borderBottom: '1px solid var(--border-subtle)',
+                              background: isSelected ? 'rgba(14, 165, 233, 0.08)' : undefined
+                            }}
+                          >
+                            <td style={{ padding: '9px 12px', textAlign: 'center' }}>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => handleToggleSelectStudent(st.id)}
+                                style={{ accentColor: '#0284c7', width: '16px', height: '16px', cursor: 'pointer' }}
+                              />
+                            </td>
+                            <td style={{ padding: '9px 10px', color: 'var(--text-muted)', fontWeight: 600 }}>{idx + 1}</td>
+                            <td style={{ padding: '9px 12px' }}>
+                              {grp ? (
+                                <span style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  background: 'rgba(79, 70, 229, 0.1)',
+                                  border: '1px solid rgba(79, 70, 229, 0.2)',
+                                  color: '#4f46e5',
+                                  fontWeight: 800,
+                                  fontSize: '0.76rem',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  {grp.sectionCode} ({grp.grade}°)
+                                </span>
+                              ) : (
+                                <span style={{ color: '#ef4444', fontWeight: 700, fontSize: '0.76rem' }}>
+                                  Sin sección
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 12px', fontFamily: 'monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                              {st.idNumber}
+                            </td>
+                            <td style={{ padding: '9px 12px' }}>
+                              <button
+                                type="button"
+                                onClick={() => setViewingProfileStudent(st)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: 0,
+                                  fontWeight: 800,
+                                  color: 'var(--text-main)',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                  textDecoration: 'underline',
+                                  textDecorationColor: 'transparent',
+                                  transition: 'all 0.15s ease'
+                                }}
+                                onMouseEnter={e => (e.currentTarget.style.color = '#0284c7')}
+                                onMouseLeave={e => (e.currentTarget.style.color = 'var(--text-main)')}
+                                title="Clic para abrir el Expediente Histórico del estudiante"
+                              >
+                                {st.firstLastName} {st.secondLastName} {st.firstName}
+                              </button>
+                              {st.studentEmail && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                  <Mail size={11} color="#4f46e5" />
+                                  <span>{st.studentEmail}</span>
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 12px' }}>
+                              {(st.guardianName || st.parentContact || st.guardianRelation || st.guardianEmail) ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--text-main)' }}>
+                                      {st.guardianName || 'Sin nombre'}
+                                    </span>
+                                    {st.guardianRelation && (
+                                      <span style={{
+                                        padding: '1px 7px',
+                                        borderRadius: '6px',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 800,
+                                        background: 'rgba(2, 132, 199, 0.12)',
+                                        color: '#0284c7'
+                                      }}>
+                                        {st.guardianRelation}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {st.parentContact && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                                      <Phone size={11} color="#10b981" />
+                                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{st.parentContact}</span>
+                                    </div>
+                                  )}
+                                  {st.guardianEmail && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                      <Mail size={11} color="#0284c7" />
+                                      <span>{st.guardianEmail}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStudent(st)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: '1px dashed var(--border-subtle)',
+                                    borderRadius: '6px',
+                                    padding: '3px 8px',
+                                    fontSize: '0.73rem',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    fontWeight: 600
+                                  }}
+                                  title="Registrar nombre, teléfono y parentesco del encargado"
+                                >
+                                  + Agregar encargado
+                                </button>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 12px' }}>
+                              {st.accommodation && st.accommodation !== 'NONE' ? (
+                                <span style={{
+                                  padding: '2px 8px',
+                                  borderRadius: '6px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  background: 'rgba(245, 158, 11, 0.12)',
+                                  color: '#d97706'
+                                }}>
+                                  {st.accommodation === 'NON_SIGNIFICANT' ? 'No Significativa' : st.accommodation === 'SIGNIFICANT' ? 'Significativa' : 'Acceso'}
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Ninguna</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 12px' }}>
+                              {(!st.status || st.status === 'ACTIVE') ? (
+                                <span style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  color: '#10b981',
+                                  fontWeight: 700,
+                                  fontSize: '0.75rem'
+                                }}>
+                                  <CheckCircle2 size={13} /> Activo
+                                </span>
+                              ) : st.status === 'TRANSFERRED' ? (
+                                <span style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  color: '#f59e0b',
+                                  fontWeight: 700,
+                                  fontSize: '0.75rem'
+                                }}>
+                                  Trasladado
+                                </span>
+                              ) : (
+                                <span style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  color: '#ef4444',
+                                  fontWeight: 700,
+                                  fontSize: '0.75rem'
+                                }}>
+                                  Retirado
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '9px 12px', textAlign: 'right' }}>
+                              <div style={{ display: 'inline-flex', gap: '4px' }}>
+                                {/* Botón Ver Expediente */}
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingProfileStudent(st)}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '5px 8px', color: '#0284c7' }}
+                                  title="Ver Expediente Académico Completo"
+                                >
+                                  <Eye size={15} />
+                                </button>
+
+                                {/* Botón Cambiar Sección */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setChangeSectionModalData({
+                                      isOpen: true,
+                                      students: [st],
+                                      sourceGroup: grp
+                                    });
+                                  }}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '5px 8px', color: '#4f46e5' }}
+                                  title="Cambiar a otra sección"
+                                >
+                                  <ArrowRightLeft size={15} />
+                                </button>
+
+                                {/* Botón Editar Información */}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStudent(st)}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '5px 8px' }}
+                                  title="Editar datos personales y encargado"
+                                >
+                                  <Edit3 size={15} />
+                                </button>
+
+                                {/* Botón Cambiar Estado / Traslado */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newStatus = st.status === 'TRANSFERRED' ? 'ACTIVE' : 'TRANSFERRED';
+                                    db.students.update(st.id, { status: newStatus }).then(() => {
+                                      if (onDataChanged) onDataChanged();
+                                    });
+                                  }}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '5px 8px', color: st.status === 'TRANSFERRED' ? '#10b981' : '#f59e0b' }}
+                                  title={st.status === 'TRANSFERRED' ? "Reactivar estudiante" : "Registrar traslado a otra institución"}
+                                >
+                                  <Building2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+
+                    {filteredRegistryStudents.length === 0 && (
+                      <tr>
+                        <td colSpan={9} style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No se encontraron estudiantes que coincidan con los filtros actuales.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODALES ACADÉMICOS Y DE GESTIÓN */}
@@ -3530,6 +4362,89 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           teachers={visibleTeachers}
           evaluationConfigs={evaluationConfigs}
           onClose={() => setReportGroup(null)}
+        />
+      )}
+
+      {/* MODAL DE APERTURA DE NUEVO AÑO LECTIVO Y PROMOCIÓN DE APROBADOS */}
+      {isNewAcademicYearOpen && (
+        <NewAcademicYearModal
+          isOpen={isNewAcademicYearOpen}
+          onClose={() => setIsNewAcademicYearOpen(false)}
+          institutionId={institutionId}
+          institutionType={institutionType}
+          currentYear={activeAcademicYear}
+          groups={groups}
+          students={students}
+          subjects={subjects}
+          assignments={assignments}
+          evaluationConfigs={evaluationConfigs}
+          sessions={sessions}
+          sessionDetails={sessionDetails}
+          taskGrades={taskGrades}
+          examGrades={examGrades}
+          projectGrades={projectGrades}
+          portfolioGrades={portfolioGrades}
+          onYearInitialized={(newYear) => {
+            setActiveAcademicYear(newYear);
+            if (onDataChanged) onDataChanged();
+          }}
+        />
+      )}
+
+      {/* MODAL DE CAMBIO / REASIGNACIÓN DE SECCIÓN (INDIVIDUAL O MASIVO) */}
+      {changeSectionModalData.isOpen && (
+        <ChangeSectionModal
+          isOpen={changeSectionModalData.isOpen}
+          onClose={() => setChangeSectionModalData({ isOpen: false, students: [] })}
+          studentsToMove={changeSectionModalData.students}
+          currentGroup={changeSectionModalData.sourceGroup}
+          availableGroups={filteredGroups}
+          activeYear={activeAcademicYear}
+          onSuccess={() => {
+            setSelectedStudentIdsForBatch([]);
+            if (onDataChanged) onDataChanged();
+          }}
+        />
+      )}
+
+      {/* MODAL DE EXPEDIENTE / HOJA DE VIDA DEL ESTUDIANTE */}
+      {viewingProfileStudent && (
+        <StudentProfileModal
+          student={viewingProfileStudent}
+          allGroups={groups}
+          allStudents={students}
+          subjects={subjects}
+          assignments={assignments}
+          evaluationConfigs={evaluationConfigs}
+          sessions={sessions}
+          sessionDetails={sessionDetails}
+          taskGrades={taskGrades}
+          examGrades={examGrades}
+          projectGrades={projectGrades}
+          portfolioGrades={portfolioGrades}
+          onClose={() => setViewingProfileStudent(null)}
+          onRequestChangeSection={(st) => {
+            const grp = groups.find(g => g.id === st.groupId);
+            setChangeSectionModalData({
+              isOpen: true,
+              students: [st],
+              sourceGroup: grp
+            });
+          }}
+        />
+      )}
+
+      {/* MODAL MATRICULAR DIRECTO DESDE EL PADRÓN */}
+      {isAddStudentDirectOpen && filteredGroups.length > 0 && (
+        <AddStudentModal
+          groupId={studentRegistrySectionFilter !== 'ALL' ? studentRegistrySectionFilter : filteredGroups[0].id}
+          availableGroups={filteredGroups}
+          existingStudents={students}
+          onClose={() => setIsAddStudentDirectOpen(false)}
+          onStudentAdded={(_newSt) => {
+            setIsAddStudentDirectOpen(false);
+            if (onDataChanged) onDataChanged();
+          }}
         />
       )}
 
