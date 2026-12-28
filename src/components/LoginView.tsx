@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Lock,
   Mail,
@@ -7,10 +7,12 @@ import {
   LogIn,
   AlertCircle,
   Sun,
-  Moon
+  Moon,
+  Smartphone
 } from 'lucide-react';
 import type { User } from '../types';
 import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
+import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
 
 interface LoginViewProps {
   allUsers: User[];
@@ -30,6 +32,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    return subscribePwaInstall(setInstallPrompt);
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,26 +90,47 @@ export const LoginView: React.FC<LoginViewProps> = ({
       {/* Fondo Estudiantil Animado */}
       <StudentAnimatedBackdrop variant="fullscreen" />
 
-      {/* Botón Flotante para cambiar Tema */}
-      <button
-        onClick={onToggleTheme}
-        className="btn btn-secondary btn-sm"
-        style={{
-          position: 'absolute',
-          top: '20px',
-          right: '20px',
-          width: '42px',
-          height: '42px',
-          borderRadius: '12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 2
-        }}
-        title={isDarkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-      >
-        {isDarkMode ? <Sun size={20} color="#fbbf24" /> : <Moon size={20} color="#6366f1" />}
-      </button>
+      {/* Botones Flotantes Superiores (Instalar App + Tema) */}
+      <div style={{ position: 'absolute', top: '20px', right: '20px', display: 'flex', alignItems: 'center', gap: '10px', zIndex: 2 }}>
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={() => void triggerPwaInstall()}
+            className="btn btn-primary btn-sm"
+            style={{
+              height: '42px',
+              padding: '0 14px',
+              borderRadius: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontWeight: 700,
+              fontSize: '0.82rem',
+              background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+              border: 'none'
+            }}
+            title="Instalar ALL-IN como aplicación en tu equipo o celular"
+          >
+            <Smartphone size={16} />
+            <span>Instalar App</span>
+          </button>
+        )}
+        <button
+          onClick={onToggleTheme}
+          className="btn btn-secondary btn-sm"
+          style={{
+            width: '42px',
+            height: '42px',
+            borderRadius: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+          title={isDarkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+        >
+          {isDarkMode ? <Sun size={20} color="#fbbf24" /> : <Moon size={20} color="#6366f1" />}
+        </button>
+      </div>
 
       {/* Contenedor Principal de Login */}
       <div className="glass-panel" style={{

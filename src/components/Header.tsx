@@ -40,6 +40,7 @@ import { createPortal } from 'react-dom';
 import type { User, Institution } from '../types';
 import { db, exportDatabaseBackup, importDatabaseBackup } from '../db';
 import { subscribeSyncStatus, flushPendingSync, type SyncStatusSnapshot } from '../lib/supabaseSync';
+import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
 
 interface HeaderProps {
   currentUser: User;
@@ -337,7 +338,7 @@ export const Header: React.FC<HeaderProps> = ({
   // Estado de conexión, sincronización offline y botón de instalación PWA
   const [isOnline, setIsOnline] = React.useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [syncStatus, setSyncStatus] = React.useState<SyncStatusSnapshot>({ pendingCount: 0, isSyncing: false, lastSyncedAt: null });
-  const [installPromptEvent, setInstallPromptEvent] = React.useState<any>(null);
+  const [installPromptEvent, setInstallPromptEvent] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [isBackingUp, setIsBackingUp] = React.useState(false);
   const [backupSuccess, setBackupSuccess] = React.useState(false);
   const [isRestoring, setIsRestoring] = React.useState(false);
@@ -346,34 +347,20 @@ export const Header: React.FC<HeaderProps> = ({
   React.useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setInstallPromptEvent(e);
-    };
-    const handleAppInstalled = () => {
-      setInstallPromptEvent(null);
-    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
     const unsubSync = subscribeSyncStatus(setSyncStatus);
+    const unsubInstall = subscribePwaInstall(setInstallPromptEvent);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
       unsubSync();
+      unsubInstall();
     };
   }, []);
 
   const handleInstallPWA = async () => {
-    if (!installPromptEvent) return;
-    installPromptEvent.prompt();
-    const result = await installPromptEvent.userChoice;
-    if (result?.outcome === 'accepted') {
-      setInstallPromptEvent(null);
-    }
+    await triggerPwaInstall();
   };
 
   // Generar y descargar copia de seguridad express en 1-Clic
