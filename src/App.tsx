@@ -215,13 +215,17 @@ export const App: React.FC = () => {
     localStorage.removeItem('allin_teacher_active_inst_id');
     sessionStorage.removeItem('allin_teacher_active_inst_id');
     localStorage.removeItem('allin_nav_assignment_id');
+    localStorage.removeItem('allin_nav_dev_inst_id');
     setTeacherSelectedInstitutionId(null);
+    setSelectedDevInstitutionId(null);
     setSelectedAssignment(null);
     setTeacherActiveTab('overview');
     setDirectorActiveTab('ACADEMIC');
     setDeveloperActiveTab('INSTITUTIONS');
     if (user.role === 'DEVELOPER') {
       setIsDeveloperPanelActive(true);
+    } else {
+      setIsDeveloperPanelActive(false);
     }
   };
 
@@ -280,28 +284,54 @@ export const App: React.FC = () => {
     );
   }
 
-  // Active institution (Para Desarrollador o Docentes que laboran en múltiples instituciones)
-  const activeInstitutionId = currentUser.role === 'TEACHER'
-    ? (teacherSelectedInstitutionId || selectedDevInstitutionId || currentUser.institutionId)
-    : (selectedDevInstitutionId || currentUser.institutionId);
+  // Instituciones permitidas estrictamente por rol:
+  // - DEVELOPER / SUPERADMIN: ven todas las instituciones
+  // - DIRECTOR / ADMIN / TEACHER: solo ven las instituciones explícitamente vinculadas a su usuario
+  const userAllowedInstitutions = (() => {
+    if (currentUser.role === 'DEVELOPER' || currentUser.role === 'SUPERADMIN') {
+      return allInstitutions;
+    }
+    const allowedIds = new Set<string>();
+    if (currentUser.institutionId) allowedIds.add(currentUser.institutionId);
+    if (Array.isArray(currentUser.institutionIds)) {
+      currentUser.institutionIds.forEach(id => {
+        if (id) allowedIds.add(id);
+      });
+    }
+    if (currentUser.role === 'TEACHER') {
+      allInstitutions.forEach(inst => {
+        if (inst.ownerTeacherId === currentUser.id) allowedIds.add(inst.id);
+      });
+      assignments.filter(a => a.teacherId === currentUser.id).forEach(a => {
+        const grp = groups.find(g => g.id === a.groupId);
+        if (grp?.institutionId) allowedIds.add(grp.institutionId);
+      });
+      groups.filter(g => g.guideTeacherId === currentUser.id).forEach(g => {
+        if (g.institutionId) allowedIds.add(g.institutionId);
+      });
+    }
+    return allInstitutions.filter(inst => allowedIds.has(inst.id));
+  })();
 
-  const currentInstitution = allInstitutions.find(i => i.id === activeInstitutionId)
-    || allInstitutions.find(i => i.id === currentUser.institutionId)
-    || allInstitutions[0]
-    || {
-    id: 'inst-default',
-    name: 'Institución Educativa',
-    code: 'INST-01',
-    type: 'COLLEGE' as const,
-    createdAt: new Date().toISOString()
-  };
+  const isDirectorOrAdmin = currentUser.role === 'DIRECTOR' || currentUser.role === 'ADMIN';
+  const validSelectedInst = teacherSelectedInstitutionId
+    ? userAllowedInstitutions.find(i => i.id === teacherSelectedInstitutionId) || null
+    : null;
 
-  // Si es un docente y aún no ha seleccionado la institución con la que trabajará en esta sesión:
-  if (currentUser.role === 'TEACHER' && !teacherSelectedInstitutionId) {
+  // Mostrar selector (Hub) si:
+  // - Docente aún no elige institución válida (o no tiene ninguna asignada)
+  // - Director/Admin tiene 0 instituciones (pantalla informativa sin filtrar datos ajenos)
+  // - Director/Admin tiene 2+ instituciones y aún no elige con cuál trabajar hoy
+  const shouldShowInstitutionHub =
+    (currentUser.role === 'TEACHER' && !validSelectedInst) ||
+    (isDirectorOrAdmin && userAllowedInstitutions.length === 0) ||
+    (isDirectorOrAdmin && userAllowedInstitutions.length > 1 && !validSelectedInst);
+
+  if (shouldShowInstitutionHub) {
     return (
       <TeacherInstitutionHub
         currentUser={currentUser}
-        allInstitutions={allInstitutions}
+        allInstitutions={userAllowedInstitutions}
         groups={groups}
         assignments={assignments}
         onSelectInstitution={(instId) => {
@@ -311,6 +341,7 @@ export const App: React.FC = () => {
           setSelectedDevInstitutionId(instId);
           handleSelectAssignment(null);
           setTeacherActiveTab('overview');
+          setDirectorActiveTab('ACADEMIC');
         }}
         onLogout={handleLogout}
         isDarkMode={isDarkMode}
@@ -318,6 +349,21 @@ export const App: React.FC = () => {
       />
     );
   }
+
+  // Institución activa estrictamente dentro de userAllowedInstitutions
+  const activeInstitutionId = currentUser.role === 'DEVELOPER' || currentUser.role === 'SUPERADMIN'
+    ? (selectedDevInstitutionId || currentUser.institutionId)
+    : (validSelectedInst?.id || userAllowedInstitutions[0]?.id || '');
+
+  const currentInstitution = userAllowedInstitutions.find(i => i.id === activeInstitutionId)
+    || userAllowedInstitutions[0]
+    || {
+    id: 'inst-default',
+    name: 'Institución Educativa',
+    code: 'INST-01',
+    type: 'COLLEGE' as const,
+    createdAt: new Date().toISOString()
+  };
 
   // Filter groups/assignments for current institution
   const institutionGroups = groups.filter(g => g.institutionId === currentInstitution?.id);
@@ -380,7 +426,10 @@ export const App: React.FC = () => {
   const instGroupIdsSet = new Set(institutionGroups.map(g => g.id));
   const institutionStudentsCount = students.filter(s => instGroupIdsSet.has(s.groupId)).length;
   const institutionStaffCount = allUsers.filter(
-    u => u.institutionId === currentInstitution?.id && u.role !== 'DEVELOPER' && u.role !== 'SUPERADMIN'
+    u =>
+      (u.institutionId === currentInstitution?.id || u.institutionIds?.includes(currentInstitution?.id || '')) &&
+      u.role !== 'DEVELOPER' &&
+      u.role !== 'SUPERADMIN'
   ).length;
   const activeMembershipsCount = allUsers.filter(u => u.membershipStatus === 'ACTIVE' || !u.membershipStatus).length;
   const teacherActiveSectionsCount = institutionGroups.filter(
@@ -430,7 +479,7 @@ export const App: React.FC = () => {
           mode={isDeveloperViewActive ? 'DEVELOPER' : 'DIRECTOR'}
           currentUser={currentUser}
           currentInstitution={currentInstitution}
-          allInstitutions={allInstitutions}
+          allInstitutions={userAllowedInstitutions}
           directorActiveTab={directorActiveTab}
           onSelectDirectorTab={(tab) => setDirectorActiveTab(tab)}
           groupsCount={institutionGroups.length}
@@ -445,6 +494,9 @@ export const App: React.FC = () => {
           activeMembershipsCount={activeMembershipsCount}
           onSelectInstitution={(instId) => {
             setSelectedDevInstitutionId(instId);
+            setTeacherSelectedInstitutionId(instId);
+            localStorage.setItem('allin_teacher_active_inst_id', instId);
+            sessionStorage.setItem('allin_teacher_active_inst_id', instId);
             setIsDeveloperPanelActive(false);
             handleSelectAssignment(null);
           }}
@@ -467,7 +519,7 @@ export const App: React.FC = () => {
           currentUser={currentUser}
           currentInstitution={currentInstitution}
           allUsers={allUsers}
-          allInstitutions={allInstitutions}
+          allInstitutions={userAllowedInstitutions}
           onSwitchInstitution={(id) => {
             setSelectedDevInstitutionId(id);
             setTeacherSelectedInstitutionId(id);

@@ -59,11 +59,10 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
     });
 
     const list = allInstitutions.filter(inst => ids.has(inst.id));
-    if (list.length > 0) return list;
-
-    const primary = allInstitutions.find(i => i.id === currentUser.institutionId);
-    return primary ? [primary] : (allInstitutions.length > 0 ? [allInstitutions[0]] : []);
+    return list;
   }, [currentUser, allInstitutions, assignments, groups]);
+
+  const isDirectorOrAdmin = currentUser.role === 'DIRECTOR' || currentUser.role === 'ADMIN';
 
   const getInstitutionTypeLabel = (type: string) => {
     switch (type) {
@@ -228,7 +227,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             letterSpacing: '0.05em',
             marginBottom: '14px'
           }}>
-            <Sparkles size={14} /> Espacio de Trabajo Docente
+            <Sparkles size={14} /> {isDirectorOrAdmin ? 'Gestión Multi-Institución' : 'Espacio de Trabajo Docente'}
           </div>
 
           <h1 style={{
@@ -238,7 +237,9 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             marginBottom: '10px',
             lineHeight: 1.2
           }}>
-            ¿En qué institución vas a evaluar hoy?
+            {isDirectorOrAdmin
+              ? '¿Cuál institución vas a administrar hoy?'
+              : '¿En qué institución vas a evaluar hoy?'}
           </h1>
 
           <p style={{
@@ -246,13 +247,41 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             color: 'var(--text-muted)',
             lineHeight: 1.5
           }}>
-            {teacherLinkedInstitutions.length === 1
+            {teacherLinkedInstitutions.length === 0
+              ? 'Tu cuenta aún no tiene instituciones asignadas. Contactá al Administrador o Desarrollador para vincular tu centro educativo.'
+              : teacherLinkedInstitutions.length === 1
               ? 'Selecciona tu centro educativo para cargar tus secciones, materias, asistencia y registros.'
-              : 'Haz clic en la tarjeta del colegio donde vas a trabajar hoy para cargar de forma independiente sus secciones, materias y calificaciones.'}
+              : 'Haz clic en la tarjeta del colegio donde vas a trabajar hoy para cargar únicamente sus secciones, materias y registros.'}
           </p>
         </div>
 
-        {/* Cuadrícula de Cards por Colegio */}
+        {/* Estado vacío si el usuario no tiene ninguna institución asignada */}
+        {teacherLinkedInstitutions.length === 0 ? (
+          <div
+            className="glass-panel"
+            style={{
+              maxWidth: '480px',
+              width: '100%',
+              padding: '32px 26px',
+              borderRadius: '20px',
+              textAlign: 'center',
+              border: '1.5px solid var(--border-subtle)',
+              background: 'var(--bg-card)'
+            }}
+          >
+            <Building2 size={42} color="var(--text-muted)" style={{ marginBottom: '12px', opacity: 0.65 }} />
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.1rem', fontWeight: 800 }}>
+              Sin instituciones vinculadas
+            </h3>
+            <p style={{ margin: '0 0 18px 0', fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Por seguridad, solo se muestran las instituciones asignadas explícitamente a tu usuario. Pedile al Desarrollador que asocie tu cuenta a tu colegio.
+            </p>
+            <button type="button" onClick={onLogout} className="btn btn-secondary btn-sm">
+              <LogOut size={15} /> Cerrar Sesión
+            </button>
+          </div>
+        ) : (
+        /* Cuadrícula de Cards por Colegio */
         <div style={{
           display: 'grid',
           gridTemplateColumns: teacherLinkedInstitutions.length === 1
@@ -265,14 +294,16 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
           {teacherLinkedInstitutions.map((inst) => {
             const instGroups = groups.filter(g => g.institutionId === inst.id);
             const teacherAssignmentsInInst = assignments.filter(a => {
-              if (a.teacherId !== currentUser.id) return false;
+              if (!isDirectorOrAdmin && a.teacherId !== currentUser.id) return false;
               const g = groups.find(grp => grp.id === a.groupId);
               return g?.institutionId === inst.id;
             });
-            const myGroupsCount = instGroups.filter(g =>
-              g.guideTeacherId === currentUser.id ||
-              teacherAssignmentsInInst.some(a => a.groupId === g.id)
-            ).length;
+            const myGroupsCount = isDirectorOrAdmin
+              ? instGroups.length
+              : instGroups.filter(g =>
+                  g.guideTeacherId === currentUser.id ||
+                  teacherAssignmentsInInst.some(a => a.groupId === g.id)
+                ).length;
 
             return (
               <div
@@ -446,13 +477,14 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                     boxShadow: '0 4px 14px rgba(79, 70, 229, 0.25)'
                   }}
                 >
-                  <span>Ingresar a Evaluar</span>
+                  <span>{isDirectorOrAdmin ? 'Ingresar a Administrar' : 'Ingresar a Evaluar'}</span>
                   <ArrowRight size={17} />
                 </button>
               </div>
             );
           })}
         </div>
+        )}
 
         {/* Footer Informativo */}
         <div style={{

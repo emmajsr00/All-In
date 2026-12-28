@@ -96,6 +96,7 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
   const [userPassword, setUserPassword] = useState('123');
   const [userRole, setUserRole] = useState<UserRole>('DIRECTOR');
   const [userInstitutionId, setUserInstitutionId] = useState<string>(allInstitutions[0]?.id || '');
+  const [userExtraInstitutionIds, setUserExtraInstitutionIds] = useState<string[]>([]);
   const [userTitle, setUserTitle] = useState('');
   const [userIdNumber, setUserIdNumber] = useState('');
   const [userPhone, setUserPhone] = useState('');
@@ -204,13 +205,21 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
       return;
     }
 
+    const primaryInstId = userRole === 'DEVELOPER'
+      ? ''
+      : (userInstitutionId || allInstitutions[0]?.id || '');
+    const combinedInstIds = userRole === 'DEVELOPER'
+      ? []
+      : Array.from(new Set([primaryInstId, ...userExtraInstitutionIds].filter(Boolean)));
+
     const newUser: User = {
       id: `user-${Date.now()}`,
       name: userName.trim(),
       email: cleanEmail,
       password: userPassword.trim() || '123',
       role: userRole,
-      institutionId: userInstitutionId,
+      institutionId: primaryInstId,
+      institutionIds: combinedInstIds.length > 0 ? combinedInstIds : undefined,
       title: userTitle.trim() || undefined,
       idNumber: userIdNumber.trim() || undefined,
       phone: userPhone.trim() || undefined,
@@ -225,6 +234,7 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
     setUserName('');
     setUserEmail('');
     setUserPassword('123');
+    setUserExtraInstitutionIds([]);
     setUserTitle('');
     setUserIdNumber('');
     setUserPhone('');
@@ -248,11 +258,17 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
       return;
     }
 
+    const editPrimaryInstId = editingUser.role === 'DEVELOPER' ? '' : (editingUser.institutionId || '');
+    const editCombinedInstIds = editingUser.role === 'DEVELOPER'
+      ? []
+      : Array.from(new Set([editPrimaryInstId, ...(editingUser.institutionIds || [])].filter(Boolean)));
+
     await db.users.update(editingUser.id, {
       name: editingUser.name.trim(),
       email: cleanEmail,
       role: editingUser.role,
-      institutionId: editingUser.institutionId,
+      institutionId: editPrimaryInstId,
+      institutionIds: editCombinedInstIds,
       title: editingUser.title?.trim() || undefined,
       password: editingUser.password || '123',
       idNumber: editingUser.idNumber?.trim() || undefined,
@@ -1363,19 +1379,78 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Institución *</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Institución Principal *</label>
                   <select
                     value={editingUser.institutionId}
-                    onChange={e => setEditingUser({ ...editingUser, institutionId: e.target.value })}
+                    disabled={editingUser.role === 'DEVELOPER'}
+                    onChange={e => {
+                      const nextPrimary = e.target.value;
+                      const merged = Array.from(new Set([nextPrimary, ...(editingUser.institutionIds || [])].filter(Boolean)));
+                      setEditingUser({ ...editingUser, institutionId: nextPrimary, institutionIds: merged });
+                    }}
                     className="input-field"
                     style={{ width: '100%', padding: '9px 12px' }}
                   >
+                    <option value="">-- Sin institución --</option>
                     {allInstitutions.map(inst => (
                       <option key={inst.id} value={inst.id}>{inst.name}</option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {editingUser.role !== 'DEVELOPER' && allInstitutions.length > 1 && (
+                <div style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '10px',
+                  padding: '10px 12px'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-main)' }}>
+                    Instituciones adicionales permitidas (Multi-institución):
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {allInstitutions.map(inst => {
+                      const isPrimary = editingUser.institutionId === inst.id;
+                      const isChecked = isPrimary || Boolean(editingUser.institutionIds?.includes(inst.id));
+                      return (
+                        <label
+                          key={inst.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '5px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: isPrimary ? 'default' : 'pointer',
+                            background: isChecked ? 'rgba(79, 70, 229, 0.12)' : 'var(--bg-card)',
+                            border: `1px solid ${isChecked ? '#4f46e5' : 'var(--border-subtle)'}`,
+                            color: isChecked ? '#4f46e5' : 'var(--text-muted)'
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={isPrimary}
+                            onChange={e => {
+                              const currentList = new Set(
+                                [editingUser.institutionId, ...(editingUser.institutionIds || [])].filter(Boolean)
+                              );
+                              if (e.target.checked) currentList.add(inst.id);
+                              else currentList.delete(inst.id);
+                              setEditingUser({ ...editingUser, institutionIds: Array.from(currentList) });
+                            }}
+                            style={{ accentColor: '#4f46e5' }}
+                          />
+                          <span>{inst.name}{isPrimary ? ' (Principal)' : ''}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
@@ -1889,19 +1964,74 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Institución Asignada *</label>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '4px' }}>Institución Principal *</label>
                   <select
-                    value={userInstitutionId}
+                    value={userInstitutionId || allInstitutions[0]?.id || ''}
+                    disabled={userRole === 'DEVELOPER'}
                     onChange={(e) => setUserInstitutionId(e.target.value)}
                     className="input-field"
                     style={{ width: '100%', padding: '9px 12px' }}
                   >
+                    <option value="">-- Sin institución --</option>
                     {allInstitutions.map(inst => (
                       <option key={inst.id} value={inst.id}>{inst.name}</option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {userRole !== 'DEVELOPER' && allInstitutions.length > 1 && (
+                <div style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '10px',
+                  padding: '10px 12px'
+                }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-main)' }}>
+                    Instituciones adicionales permitidas (Multi-institución):
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {allInstitutions.map(inst => {
+                      const effectivePrimary = userInstitutionId || allInstitutions[0]?.id || '';
+                      const isPrimary = effectivePrimary === inst.id;
+                      const isChecked = isPrimary || userExtraInstitutionIds.includes(inst.id);
+                      return (
+                        <label
+                          key={inst.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '5px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: isPrimary ? 'default' : 'pointer',
+                            background: isChecked ? 'rgba(79, 70, 229, 0.12)' : 'var(--bg-card)',
+                            border: `1px solid ${isChecked ? '#4f46e5' : 'var(--border-subtle)'}`,
+                            color: isChecked ? '#4f46e5' : 'var(--text-muted)'
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={isPrimary}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setUserExtraInstitutionIds(prev => Array.from(new Set([...prev, inst.id])));
+                              } else {
+                                setUserExtraInstitutionIds(prev => prev.filter(id => id !== inst.id));
+                              }
+                            }}
+                            style={{ accentColor: '#4f46e5' }}
+                          />
+                          <span>{inst.name}{isPrimary ? ' (Principal)' : ''}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>

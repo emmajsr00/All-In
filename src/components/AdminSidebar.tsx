@@ -330,6 +330,41 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {!isDevRole && allInstitutions.length > 1 && (
+                  <div style={{ marginBottom: '2px' }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '0.66rem',
+                        fontWeight: 800,
+                        color: 'var(--text-muted)',
+                        textTransform: 'uppercase',
+                        marginBottom: '4px'
+                      }}
+                    >
+                      Cambiar de Institución ({allInstitutions.length})
+                    </label>
+                    <select
+                      value={currentInstitution.id}
+                      onChange={(e) => onSelectInstitution(e.target.value)}
+                      className="input-field"
+                      style={{
+                        width: '100%',
+                        padding: '6px 8px',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        borderRadius: '8px'
+                      }}
+                    >
+                      {allInstitutions.map((inst) => (
+                        <option key={inst.id} value={inst.id}>
+                          {inst.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {onOpenManageInstitution && (
                   <button
                     type="button"

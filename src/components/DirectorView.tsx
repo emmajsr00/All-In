@@ -843,8 +843,10 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
     if (onDataChanged) onDataChanged();
   };
 
-  // Personal visible excluyendo roles de desarrollador
-  const institutionStaff = visibleUsers.filter(u => u.institutionId === institutionId);
+  // Personal visible excluyendo roles de desarrollador (soporta docentes/directores multi-institución)
+  const institutionStaff = visibleUsers.filter(
+    u => u.institutionId === institutionId || Boolean(u.institutionIds?.includes(institutionId))
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
