@@ -295,10 +295,13 @@ let isFlushing = false;
 
 async function drainSyncQueue(): Promise<void> {
   if (!supabase || isFlushing || syncQueue.length === 0) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   isFlushing = true;
 
   try {
     while (syncQueue.length > 0) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+
       // Tomar lote actual y deduplicar por (tabla, id) manteniendo la operación más reciente
       const batch = syncQueue.splice(0, syncQueue.length);
       const dedupMap = new Map<string, SyncOp>();
@@ -310,43 +313,88 @@ async function drainSyncQueue(): Promise<void> {
       const upserts = ops.filter(o => o.type === 'upsert').sort((a, b) => a.spec.order - b.spec.order);
       const deletes = ops.filter(o => o.type === 'delete').sort((a, b) => b.spec.order - a.spec.order);
 
+      const failedOps: SyncOp[] = [];
+      let hitNetworkError = false;
+
       // Agrupar upserts consecutivos de la misma tabla en una sola llamada de red
-      const upsertsByTable = new Map<string, Record<string, unknown>[]>();
+      const upsertsByTable = new Map<string, SyncOp[]>();
       for (const op of upserts) {
         if (!op.row) continue;
         const arr = upsertsByTable.get(op.spec.supabase) || [];
-        arr.push(op.row);
+        arr.push(op);
         upsertsByTable.set(op.spec.supabase, arr);
       }
 
-      for (const [tableName, rows] of upsertsByTable.entries()) {
-        const { error } = await supabase.from(tableName).upsert(rows, { onConflict: 'id' });
-        if (error) {
-          console.error(`[Supabase Sync] Error en upsert de ${tableName}:`, error.message, rows);
+      for (const [tableName, tableOps] of upsertsByTable.entries()) {
+        if (hitNetworkError) {
+          failedOps.push(...tableOps);
+          continue;
+        }
+        try {
+          const rows = tableOps.map(o => o.row!);
+          const { error } = await supabase.from(tableName).upsert(rows, { onConflict: 'id' });
+          if (error) {
+            if (/fetch|network|offline/i.test(error.message)) {
+              hitNetworkError = true;
+              failedOps.push(...tableOps);
+            } else {
+              console.error(`[Supabase Sync] Error en upsert de ${tableName}:`, error.message, rows);
+            }
+          }
+        } catch {
+          hitNetworkError = true;
+          failedOps.push(...tableOps);
         }
       }
 
       // Ejecutar deletes en orden hijo -> padre
-      const deletesByTable = new Map<string, string[]>();
+      const deletesByTable = new Map<string, SyncOp[]>();
       for (const op of deletes) {
         const arr = deletesByTable.get(op.spec.supabase) || [];
-        arr.push(op.id);
+        arr.push(op);
         deletesByTable.set(op.spec.supabase, arr);
       }
 
-      for (const [tableName, ids] of deletesByTable.entries()) {
-        const { error } = await supabase.from(tableName).delete().in('id', ids);
-        if (error) {
-          console.error(`[Supabase Sync] Error en delete de ${tableName}:`, error.message, ids);
+      for (const [tableName, tableOps] of deletesByTable.entries()) {
+        if (hitNetworkError) {
+          failedOps.push(...tableOps);
+          continue;
         }
+        try {
+          const ids = tableOps.map(o => o.id);
+          const { error } = await supabase.from(tableName).delete().in('id', ids);
+          if (error) {
+            if (/fetch|network|offline/i.test(error.message)) {
+              hitNetworkError = true;
+              failedOps.push(...tableOps);
+            } else {
+              console.error(`[Supabase Sync] Error en delete de ${tableName}:`, error.message, ids);
+            }
+          }
+        } catch {
+          hitNetworkError = true;
+          failedOps.push(...tableOps);
+        }
+      }
+
+      if (failedOps.length > 0) {
+        // Re-encolar al frente para reintentar automáticamente cuando vuelva el internet
+        syncQueue = [...failedOps, ...syncQueue];
+        break;
       }
     }
   } finally {
     isFlushing = false;
-    if (syncQueue.length > 0) {
+    if (syncQueue.length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
       scheduleFlush();
     }
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    void drainSyncQueue();
+  });
 }
 
 function scheduleFlush() {

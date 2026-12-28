@@ -496,10 +496,10 @@ export const Header: React.FC<HeaderProps> = ({
               fontWeight: 700,
               fontSize: '0.75rem'
             }}
-            title={isOnline ? 'Conexión activa. Los datos se resguardan de forma segura en tu navegador (IndexedDB).' : 'Sin conexión a internet. La plataforma continúa funcionando al 100% de manera autónoma.'}
+            title={isOnline ? 'Conexión activa y sincronizada con la nube.' : 'Sin conexión a internet. Tus cambios locales se enviarán automáticamente al volver la conexión.'}
           >
             {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
-            <span>{isOnline ? 'En Línea • Offline-Ready' : 'Modo Offline (Activo)'}</span>
+            <span>{isOnline ? 'En Línea' : 'Sin Conexión'}</span>
           </div>
 
           {/* Botón Respaldo Express 1-Clic */}
