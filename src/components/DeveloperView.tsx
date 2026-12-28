@@ -31,14 +31,15 @@ import {
 import type { Institution, User, Group, Student, UserRole, InstitutionType, MembershipPlan, MembershipStatus } from '../types';
 import { db } from '../db';
 import { queryCostaRicaId } from '../utils/crIdentification';
+import { DeveloperAuditConsole } from './DeveloperAuditConsole';
 
 interface DeveloperViewProps {
   allInstitutions: Institution[];
   allUsers: User[];
   groups: Group[];
   students: Student[];
-  activeTab?: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS';
-  onChangeTab?: (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS') => void;
+  activeTab?: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS' | 'LOGS';
+  onChangeTab?: (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS' | 'LOGS') => void;
   onSelectInstitution: (institutionId: string) => void;
   onDataChanged: () => void;
 }
@@ -53,9 +54,9 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
   onSelectInstitution,
   onDataChanged
 }) => {
-  const [internalTab, setInternalTab] = useState<'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS'>('INSTITUTIONS');
+  const [internalTab, setInternalTab] = useState<'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS' | 'LOGS'>('INSTITUTIONS');
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS') => {
+  const setActiveTab = (tab: 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS' | 'LOGS') => {
     setInternalTab(tab);
     if (onChangeTab) onChangeTab(tab);
   };
@@ -435,13 +436,31 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
             Sección Activa:
           </span>
           <span className="badge" style={{
-            background: activeTab === 'INSTITUTIONS' ? 'rgba(124, 58, 237, 0.14)' : activeTab === 'USERS' ? 'rgba(79, 70, 229, 0.14)' : 'rgba(5, 150, 105, 0.14)',
-            color: activeTab === 'INSTITUTIONS' ? '#7c3aed' : activeTab === 'USERS' ? '#4f46e5' : '#059669',
+            background: activeTab === 'INSTITUTIONS'
+              ? 'rgba(124, 58, 237, 0.14)'
+              : activeTab === 'USERS'
+              ? 'rgba(79, 70, 229, 0.14)'
+              : activeTab === 'LOGS'
+              ? 'rgba(2, 132, 199, 0.14)'
+              : 'rgba(5, 150, 105, 0.14)',
+            color: activeTab === 'INSTITUTIONS'
+              ? '#7c3aed'
+              : activeTab === 'USERS'
+              ? '#4f46e5'
+              : activeTab === 'LOGS'
+              ? '#0284c7'
+              : '#059669',
             fontWeight: 800,
             fontSize: '0.8rem',
             padding: '4px 10px'
           }}>
-            {activeTab === 'INSTITUTIONS' ? '🏢 Instituciones Educativas' : activeTab === 'USERS' ? '👥 Personal & Usuarios' : '🛡️ Control de Membresías'}
+            {activeTab === 'INSTITUTIONS'
+              ? '🏢 Instituciones Educativas'
+              : activeTab === 'USERS'
+              ? '👥 Personal & Usuarios'
+              : activeTab === 'LOGS'
+              ? '🖥️ Consola de Acciones'
+              : '🛡️ Control de Membresías'}
           </span>
         </div>
 
@@ -1137,6 +1156,11 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* PESTAÑA 4: CONSOLA DE ACCIONES (SOLO DESARROLLADOR) */}
+      {activeTab === 'LOGS' && (
+        <DeveloperAuditConsole allInstitutions={allInstitutions} />
       )}
 
       {/* MODAL: GESTIONAR MEMBRESÍA Y LICENCIA */}

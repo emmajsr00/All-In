@@ -326,6 +326,35 @@ BEGIN
 END $$;
 
 -- ============================================================================
+-- 18. CONSOLA DE ACCIONES / AUDITORÍA LIGERA (SOLO DESARROLLADOR)
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  user_id TEXT,
+  user_name TEXT NOT NULL,
+  user_email TEXT,
+  user_role TEXT NOT NULL,
+  institution_id TEXT,
+  institution_name TEXT,
+  action TEXT NOT NULL CHECK (action IN ('LOGIN', 'LOGOUT', 'CREATE', 'UPDATE', 'DELETE')),
+  entity TEXT NOT NULL,
+  summary TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_institution ON public.audit_logs(institution_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON public.audit_logs(user_id);
+
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, DELETE ON public.audit_logs TO anon, authenticated;
+DROP POLICY IF EXISTS allin_client_access_audit_logs ON public.audit_logs;
+CREATE POLICY allin_client_access_audit_logs
+  ON public.audit_logs
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
 -- USUARIO MAESTRO INICIAL (DESARROLLADOR) — cambiar contraseña al primer ingreso
 -- ============================================================================
 INSERT INTO public.users (id, name, email, password, role, title, membership_status, membership_plan)

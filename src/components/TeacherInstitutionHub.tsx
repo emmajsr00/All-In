@@ -250,8 +250,8 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             {teacherLinkedInstitutions.length === 0
               ? 'Tu cuenta aún no tiene instituciones asignadas. Contactá al Administrador o Desarrollador para vincular tu centro educativo.'
               : teacherLinkedInstitutions.length === 1
-              ? 'Selecciona tu centro educativo para cargar tus secciones, materias, asistencia y registros.'
-              : 'Haz clic en la tarjeta del colegio donde vas a trabajar hoy para cargar únicamente sus secciones, materias y registros.'}
+                ? 'Selecciona tu centro educativo para cargar tus secciones, materias, asistencia y registros.'
+                : 'Haz clic en la tarjeta del colegio donde vas a trabajar hoy para cargar únicamente sus secciones, materias y registros.'}
           </p>
         </div>
 
@@ -281,209 +281,209 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             </button>
           </div>
         ) : (
-        /* Cuadrícula de Cards por Colegio */
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: teacherLinkedInstitutions.length === 1
-            ? 'minmax(320px, 480px)'
-            : 'repeat(auto-fit, minmax(310px, 1fr))',
-          gap: '24px',
-          width: '100%',
-          justifyContent: 'center'
-        }}>
-          {teacherLinkedInstitutions.map((inst) => {
-            const instGroups = groups.filter(g => g.institutionId === inst.id);
-            const teacherAssignmentsInInst = assignments.filter(a => {
-              if (!isDirectorOrAdmin && a.teacherId !== currentUser.id) return false;
-              const g = groups.find(grp => grp.id === a.groupId);
-              return g?.institutionId === inst.id;
-            });
-            const myGroupsCount = isDirectorOrAdmin
-              ? instGroups.length
-              : instGroups.filter(g =>
+          /* Cuadrícula de Cards por Colegio */
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: teacherLinkedInstitutions.length === 1
+              ? 'minmax(320px, 480px)'
+              : 'repeat(auto-fit, minmax(310px, 1fr))',
+            gap: '24px',
+            width: '100%',
+            justifyContent: 'center'
+          }}>
+            {teacherLinkedInstitutions.map((inst) => {
+              const instGroups = groups.filter(g => g.institutionId === inst.id);
+              const teacherAssignmentsInInst = assignments.filter(a => {
+                if (!isDirectorOrAdmin && a.teacherId !== currentUser.id) return false;
+                const g = groups.find(grp => grp.id === a.groupId);
+                return g?.institutionId === inst.id;
+              });
+              const myGroupsCount = isDirectorOrAdmin
+                ? instGroups.length
+                : instGroups.filter(g =>
                   g.guideTeacherId === currentUser.id ||
                   teacherAssignmentsInInst.some(a => a.groupId === g.id)
                 ).length;
 
-            return (
-              <div
-                key={inst.id}
-                onClick={() => onSelectInstitution(inst.id)}
-                className="glass-panel"
-                style={{
-                  padding: '28px',
-                  borderRadius: '22px',
-                  border: '1.5px solid var(--border-subtle)',
-                  background: 'var(--bg-card)',
-                  cursor: 'pointer',
-                  transition: 'all 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  boxShadow: 'var(--shadow-md)',
-                  position: 'relative',
-                  overflow: 'hidden'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-4px)';
-                  e.currentTarget.style.borderColor = 'var(--primary-500)';
-                  e.currentTarget.style.boxShadow = '0 16px 32px -8px rgba(79, 70, 229, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.borderColor = 'var(--border-subtle)';
-                  e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                }}
-              >
-                {/* Decoración sutil de fondo */}
-                <div style={{
-                  position: 'absolute',
-                  top: '-40px',
-                  right: '-40px',
-                  width: '130px',
-                  height: '130px',
-                  borderRadius: '50%',
-                  background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.1) 0%, rgba(124, 58, 237, 0.02) 100%)',
-                  pointerEvents: 'none'
-                }} />
+              return (
+                <div
+                  key={inst.id}
+                  onClick={() => onSelectInstitution(inst.id)}
+                  className="glass-panel"
+                  style={{
+                    padding: '28px',
+                    borderRadius: '22px',
+                    border: '1.5px solid var(--border-subtle)',
+                    background: 'var(--bg-card)',
+                    cursor: 'pointer',
+                    transition: 'all 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    boxShadow: 'var(--shadow-md)',
+                    position: 'relative',
+                    overflow: 'hidden'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-4px)';
+                    e.currentTarget.style.borderColor = 'var(--primary-500)';
+                    e.currentTarget.style.boxShadow = '0 16px 32px -8px rgba(79, 70, 229, 0.25)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0)';
+                    e.currentTarget.style.borderColor = 'var(--border-subtle)';
+                    e.currentTarget.style.boxShadow = 'var(--shadow-md)';
+                  }}
+                >
+                  {/* Decoración sutil de fondo */}
+                  <div style={{
+                    position: 'absolute',
+                    top: '-40px',
+                    right: '-40px',
+                    width: '130px',
+                    height: '130px',
+                    borderRadius: '50%',
+                    background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.1) 0%, rgba(124, 58, 237, 0.02) 100%)',
+                    pointerEvents: 'none'
+                  }} />
 
-                <div>
-                  {/* Logo de la Institución y Badge de Tipo */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '20px' }}>
+                  <div>
+                    {/* Logo de la Institución y Badge de Tipo */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '20px' }}>
+                      <div style={{
+                        width: '62px',
+                        height: '62px',
+                        borderRadius: '16px',
+                        background: inst.logoUrl
+                          ? 'var(--bg-card-solid)'
+                          : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                        border: inst.logoUrl ? '1.5px solid var(--border-subtle)' : 'none',
+                        color: 'white',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                        boxShadow: inst.logoUrl
+                          ? '0 4px 12px rgba(0, 0, 0, 0.12)'
+                          : '0 6px 18px rgba(79, 70, 229, 0.32)'
+                      }}>
+                        {inst.logoUrl ? (
+                          <img
+                            src={inst.logoUrl}
+                            alt={inst.name}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <Building2 size={30} />
+                        )}
+                      </div>
+
+                      <span className="badge" style={{
+                        background: 'var(--bg-surface)',
+                        color: 'var(--text-muted)',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-subtle)'
+                      }}>
+                        {getInstitutionTypeLabel(inst.type)}
+                      </span>
+                    </div>
+
+                    {/* Nombre del Colegio */}
+                    <h2 style={{
+                      fontSize: '1.3rem',
+                      fontWeight: 800,
+                      marginBottom: '6px',
+                      letterSpacing: '-0.02em',
+                      lineHeight: 1.25,
+                      color: 'var(--text-main)'
+                    }}>
+                      {inst.name}
+                    </h2>
+
                     <div style={{
-                      width: '62px',
-                      height: '62px',
-                      borderRadius: '16px',
-                      background: inst.logoUrl
-                        ? 'var(--bg-card-solid)'
-                        : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-                      border: inst.logoUrl ? '1.5px solid var(--border-subtle)' : 'none',
-                      color: 'white',
+                      fontSize: '0.78rem',
+                      color: 'var(--text-muted)',
+                      fontWeight: 600,
+                      marginBottom: '18px',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      flexShrink: 0,
-                      boxShadow: inst.logoUrl
-                        ? '0 4px 12px rgba(0, 0, 0, 0.12)'
-                        : '0 6px 18px rgba(79, 70, 229, 0.32)'
+                      gap: '8px',
+                      flexWrap: 'wrap'
                     }}>
-                      {inst.logoUrl ? (
-                        <img
-                          src={inst.logoUrl}
-                          alt={inst.name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <Building2 size={30} />
+                      {inst.code && (
+                        <span>
+                          Código: <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{inst.code}</strong>
+                        </span>
+                      )}
+                      {inst.circuit && (
+                        <>
+                          <span>•</span>
+                          <span>{inst.circuit}</span>
+                        </>
                       )}
                     </div>
 
-                    <span className="badge" style={{
+                    {/* Estadísticas rápidas en la tarjeta */}
+                    <div style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '10px',
+                      padding: '14px',
                       background: 'var(--bg-surface)',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      padding: '5px 10px',
-                      borderRadius: '8px',
+                      borderRadius: '14px',
+                      marginBottom: '22px',
                       border: '1px solid var(--border-subtle)'
                     }}>
-                      {getInstitutionTypeLabel(inst.type)}
-                    </span>
-                  </div>
-
-                  {/* Nombre del Colegio */}
-                  <h2 style={{
-                    fontSize: '1.3rem',
-                    fontWeight: 800,
-                    marginBottom: '6px',
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.25,
-                    color: 'var(--text-main)'
-                  }}>
-                    {inst.name}
-                  </h2>
-
-                  <div style={{
-                    fontSize: '0.78rem',
-                    color: 'var(--text-muted)',
-                    fontWeight: 600,
-                    marginBottom: '18px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    flexWrap: 'wrap'
-                  }}>
-                    {inst.code && (
-                      <span>
-                        Código: <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{inst.code}</strong>
-                      </span>
-                    )}
-                    {inst.circuit && (
-                      <>
-                        <span>•</span>
-                        <span>{inst.circuit}</span>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Estadísticas rápidas en la tarjeta */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '10px',
-                    padding: '14px',
-                    background: 'var(--bg-surface)',
-                    borderRadius: '14px',
-                    marginBottom: '22px',
-                    border: '1px solid var(--border-subtle)'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Users size={16} color="#4f46e5" />
-                      <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Mis Secciones</div>
-                        <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-                          {myGroupsCount} {myGroupsCount === 1 ? 'Sección' : 'Secciones'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Users size={16} color="#4f46e5" />
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Mis Secciones</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
+                            {myGroupsCount} {myGroupsCount === 1 ? 'Sección' : 'Secciones'}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <BookOpen size={16} color="#06b6d4" />
-                      <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Materias</div>
-                        <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-                          {teacherAssignmentsInInst.length > 0 ? `${teacherAssignmentsInInst.length} a cargo` : 'Sin asignar'}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <BookOpen size={16} color="#06b6d4" />
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Materias</div>
+                          <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
+                            {teacherAssignmentsInInst.length > 0 ? `${teacherAssignmentsInInst.length} a cargo` : 'Sin asignar'}
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
+
+                  {/* Botón de Entrada */}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{
+                      width: '100%',
+                      padding: '12px 18px',
+                      borderRadius: '12px',
+                      fontWeight: 800,
+                      fontSize: '0.92rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '10px',
+                      boxShadow: '0 4px 14px rgba(79, 70, 229, 0.25)'
+                    }}
+                  >
+                    <span>{isDirectorOrAdmin ? 'Ingresar a Administrar' : 'Ingresar a Evaluar'}</span>
+                    <ArrowRight size={17} />
+                  </button>
                 </div>
-
-                {/* Botón de Entrada */}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{
-                    width: '100%',
-                    padding: '12px 18px',
-                    borderRadius: '12px',
-                    fontWeight: 800,
-                    fontSize: '0.92rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '10px',
-                    boxShadow: '0 4px 14px rgba(79, 70, 229, 0.25)'
-                  }}
-                >
-                  <span>{isDirectorOrAdmin ? 'Ingresar a Administrar' : 'Ingresar a Evaluar'}</span>
-                  <ArrowRight size={17} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
         )}
 
         {/* Footer Informativo */}

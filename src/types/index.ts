@@ -340,3 +340,19 @@ export interface ParentAlert {
   sentAt?: string;
   acknowledgedAt?: string;
 }
+
+export type AuditActionType = 'LOGIN' | 'LOGOUT' | 'CREATE' | 'UPDATE' | 'DELETE';
+
+export interface AuditLogEntry {
+  id: string;
+  createdAt: string;
+  userId?: string;
+  userName: string;
+  userEmail?: string;
+  userRole: string;
+  institutionId?: string;
+  institutionName?: string;
+  action: AuditActionType;
+  entity: string;
+  summary: string;
+}

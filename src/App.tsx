@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db, seedDatabaseIfEmpty } from './db';
+import { logAuditEvent, setAuditActorContext } from './lib/auditLogger';
 import type {
   User,
   Institution,
@@ -62,7 +63,7 @@ export const App: React.FC = () => {
   });
   const [developerActiveTab, setDeveloperActiveTab] = useState<DeveloperTab>(() => {
     const saved = localStorage.getItem('allin_nav_dev_tab') as DeveloperTab | null;
-    return saved && ['INSTITUTIONS', 'USERS', 'MEMBERSHIPS'].includes(saved) ? saved : 'INSTITUTIONS';
+    return saved && ['INSTITUTIONS', 'USERS', 'MEMBERSHIPS', 'LOGS'].includes(saved) ? saved : 'INSTITUTIONS';
   });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('allin_sidebar_collapsed') === 'true';
@@ -197,6 +198,20 @@ export const App: React.FC = () => {
     localStorage.setItem('allin_sidebar_collapsed', String(isSidebarCollapsed));
   }, [isSidebarCollapsed]);
 
+  // Mantener sincronizado el actor activo en la consola de auditoría (incluye recargas F5 y cambio de sede)
+  useEffect(() => {
+    const activeU = currentUserId ? allUsers.find(u => u.id === currentUserId) || null : null;
+    if (!activeU) {
+      setAuditActorContext(null);
+      return;
+    }
+    const instId = activeU.role === 'DEVELOPER' || activeU.role === 'SUPERADMIN'
+      ? (isDeveloperPanelActive ? '' : (selectedDevInstitutionId || activeU.institutionId))
+      : (teacherSelectedInstitutionId || activeU.institutionId);
+    const activeInst = instId ? allInstitutions.find(i => i.id === instId) || null : null;
+    setAuditActorContext(activeU, activeInst);
+  }, [currentUserId, allUsers, allInstitutions, selectedDevInstitutionId, teacherSelectedInstitutionId, isDeveloperPanelActive]);
+
   const handleSelectAssignment = (asg: TeacherAssignment | null, lessonsCount?: number) => {
     setSelectedAssignment(asg);
     setSuggestedLessonsCount(lessonsCount);
@@ -210,6 +225,21 @@ export const App: React.FC = () => {
   const toggleTheme = () => setIsDarkMode(prev => !prev);
 
   const handleLogin = (user: User) => {
+    const matchedInst = allInstitutions.find(i => i.id === user.institutionId) || null;
+    setAuditActorContext(user, matchedInst);
+    void logAuditEvent({
+      action: 'LOGIN',
+      entity: 'Sesión',
+      summary: `Inició sesión (${user.role})`,
+      actorOverride: {
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        userRole: user.role,
+        institutionId: matchedInst?.id || user.institutionId || undefined,
+        institutionName: matchedInst?.name
+      }
+    });
     setCurrentUserId(user.id);
     localStorage.setItem('allin_auth_user_id', user.id);
     localStorage.removeItem('allin_teacher_active_inst_id');
@@ -230,6 +260,15 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = () => {
+    const exitingUser = currentUserId ? allUsers.find(u => u.id === currentUserId) || null : null;
+    if (exitingUser) {
+      void logAuditEvent({
+        action: 'LOGOUT',
+        entity: 'Sesión',
+        summary: `Cerró sesión (${exitingUser.role})`
+      });
+    }
+    setAuditActorContext(null);
     setCurrentUserId(null);
     localStorage.removeItem('allin_auth_user_id');
     localStorage.removeItem('allin_teacher_active_inst_id');

@@ -1,5 +1,6 @@
 import type { Table } from 'dexie';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { queueTableAuditEvent } from './auditLogger';
 import type { AllInDatabase } from '../db';
 
 type DexieTableName =
@@ -375,7 +376,7 @@ export async function flushPendingSync(): Promise<void> {
  * edición y eliminación hacia Supabase en segundo plano sin alterar los componentes React.
  */
 export function attachSupabaseSyncHooks(database: AllInDatabase): void {
-  if (hooksAttached || !isSupabaseConfigured || !supabase) return;
+  if (hooksAttached) return;
   hooksAttached = true;
 
   for (const spec of TABLE_SPECS) {
@@ -388,6 +389,7 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
       trans.on('complete', () => {
         const id = String(snapshot.id || primKey || '');
         if (!id) return;
+        queueTableAuditEvent(spec.dexie, 'CREATE', snapshot);
         enqueueSyncOp({
           type: 'upsert',
           spec,
@@ -403,6 +405,7 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
       const id = String(merged.id || primKey || '');
       trans.on('complete', () => {
         if (!id) return;
+        queueTableAuditEvent(spec.dexie, 'UPDATE', merged);
         enqueueSyncOp({
           type: 'upsert',
           spec,
@@ -412,11 +415,13 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
       });
     });
 
-    table.hook('deleting', function (primKey, _obj, trans) {
+    table.hook('deleting', function (primKey, obj, trans) {
       if (isApplyingRemoteSync) return;
       const id = String(primKey || '');
+      const snapshot = obj ? { ...obj } : undefined;
       trans.on('complete', () => {
         if (!id) return;
+        queueTableAuditEvent(spec.dexie, 'DELETE', snapshot);
         enqueueSyncOp({
           type: 'delete',
           spec,

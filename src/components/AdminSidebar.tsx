@@ -16,12 +16,13 @@ import {
   ExternalLink,
   Settings,
   ArrowLeft,
-  BellRing
+  BellRing,
+  Terminal
 } from 'lucide-react';
 import type { User, Institution } from '../types';
 
 export type DirectorTab = 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS';
-export type DeveloperTab = 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS';
+export type DeveloperTab = 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS' | 'LOGS';
 
 interface AdminSidebarProps {
   mode: 'DIRECTOR' | 'DEVELOPER';
@@ -151,6 +152,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: ShieldCheck,
       count: activeMembershipsCount,
       accent: '#059669'
+    },
+    {
+      id: 'LOGS' as DeveloperTab,
+      label: 'Consola de Acciones',
+      icon: Terminal,
+      accent: '#0284c7'
     }
   ];
 
