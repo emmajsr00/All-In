@@ -287,16 +287,116 @@ interface SyncOp {
   row?: Record<string, unknown>;
 }
 
+interface SerializedSyncOp {
+  type: 'upsert' | 'delete';
+  dexie: DexieTableName;
+  id: string;
+  row?: Record<string, unknown>;
+}
+
+export interface SyncStatusSnapshot {
+  pendingCount: number;
+  isSyncing: boolean;
+  lastSyncedAt: string | null;
+}
+
+const OFFLINE_QUEUE_STORAGE_KEY = 'allin_offline_sync_queue_v1';
+const SPEC_BY_DEXIE = new Map<DexieTableName, TableSpec>(TABLE_SPECS.map(s => [s.dexie, s]));
+
 let isApplyingRemoteSync = false;
 let hooksAttached = false;
-let syncQueue: SyncOp[] = [];
+let syncQueue: SyncOp[] = loadPersistedQueue();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let isFlushing = false;
+let lastSyncedAt: string | null = null;
+const statusListeners = new Set<(state: SyncStatusSnapshot) => void>();
+
+function loadPersistedQueue(): SyncOp[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SerializedSyncOp[];
+    if (!Array.isArray(parsed)) return [];
+    const restored: SyncOp[] = [];
+    for (const item of parsed) {
+      const spec = SPEC_BY_DEXIE.get(item.dexie);
+      if (!spec || !item.id) continue;
+      restored.push({
+        type: item.type,
+        spec,
+        id: item.id,
+        row: item.row
+      });
+    }
+    return restored;
+  } catch {
+    return [];
+  }
+}
+
+function persistSyncQueue(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (syncQueue.length === 0) {
+      localStorage.removeItem(OFFLINE_QUEUE_STORAGE_KEY);
+    } else {
+      const serialized: SerializedSyncOp[] = syncQueue.map(op => ({
+        type: op.type,
+        dexie: op.spec.dexie,
+        id: op.id,
+        row: op.row
+      }));
+      localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(serialized));
+    }
+  } catch {
+    // Ignorar si excede cuota de localStorage
+  }
+}
+
+function getDeduplicatedPendingCount(): number {
+  const keys = new Set<string>();
+  for (const op of syncQueue) {
+    keys.add(`${op.spec.supabase}::${op.id}`);
+  }
+  return keys.size;
+}
+
+export function getSyncStatus(): SyncStatusSnapshot {
+  return {
+    pendingCount: getDeduplicatedPendingCount(),
+    isSyncing: isFlushing,
+    lastSyncedAt
+  };
+}
+
+function emitSyncStatus(): void {
+  const snap = getSyncStatus();
+  statusListeners.forEach(fn => {
+    try {
+      fn(snap);
+    } catch {
+      // Ignorar errores en listeners de UI
+    }
+  });
+}
+
+export function subscribeSyncStatus(listener: (state: SyncStatusSnapshot) => void): () => void {
+  statusListeners.add(listener);
+  listener(getSyncStatus());
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
 
 async function drainSyncQueue(): Promise<void> {
   if (!supabase || isFlushing || syncQueue.length === 0) return;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    emitSyncStatus();
+    return;
+  }
   isFlushing = true;
+  emitSyncStatus();
 
   try {
     while (syncQueue.length > 0) {
@@ -378,13 +478,19 @@ async function drainSyncQueue(): Promise<void> {
       }
 
       if (failedOps.length > 0) {
-        // Re-encolar al frente para reintentar automáticamente cuando vuelva el internet
+        // Re-encolar al frente y persistir para sobrevivir recargas o cierres sin internet
         syncQueue = [...failedOps, ...syncQueue];
+        persistSyncQueue();
         break;
+      } else {
+        persistSyncQueue();
+        lastSyncedAt = new Date().toISOString();
       }
     }
   } finally {
     isFlushing = false;
+    persistSyncQueue();
+    emitSyncStatus();
     if (syncQueue.length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
       scheduleFlush();
     }
@@ -394,6 +500,9 @@ async function drainSyncQueue(): Promise<void> {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     void drainSyncQueue();
+  });
+  window.addEventListener('offline', () => {
+    emitSyncStatus();
   });
 }
 
@@ -408,6 +517,8 @@ function scheduleFlush() {
 function enqueueSyncOp(op: SyncOp) {
   if (!isSupabaseConfigured || !supabase || isApplyingRemoteSync) return;
   syncQueue.push(op);
+  persistSyncQueue();
+  emitSyncStatus();
   scheduleFlush();
 }
 
@@ -486,9 +597,13 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
  */
 export async function pullAllFromSupabase(database: AllInDatabase): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
 
   // Asegurar que no queden escrituras locales pendientes antes de hidratar desde la nube
   await flushPendingSync();
+
+  // Si aún quedaron cambios locales sin poder subir (ej. internet inestable), no sobreescribir Dexie
+  if (syncQueue.length > 0) return false;
 
   try {
     const results = await Promise.all(

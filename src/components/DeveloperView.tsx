@@ -439,17 +439,17 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
             background: activeTab === 'INSTITUTIONS'
               ? 'rgba(124, 58, 237, 0.14)'
               : activeTab === 'USERS'
-              ? 'rgba(79, 70, 229, 0.14)'
-              : activeTab === 'LOGS'
-              ? 'rgba(2, 132, 199, 0.14)'
-              : 'rgba(5, 150, 105, 0.14)',
+                ? 'rgba(79, 70, 229, 0.14)'
+                : activeTab === 'LOGS'
+                  ? 'rgba(2, 132, 199, 0.14)'
+                  : 'rgba(5, 150, 105, 0.14)',
             color: activeTab === 'INSTITUTIONS'
               ? '#7c3aed'
               : activeTab === 'USERS'
-              ? '#4f46e5'
-              : activeTab === 'LOGS'
-              ? '#0284c7'
-              : '#059669',
+                ? '#4f46e5'
+                : activeTab === 'LOGS'
+                  ? '#0284c7'
+                  : '#059669',
             fontWeight: 800,
             fontSize: '0.8rem',
             padding: '4px 10px'
@@ -457,10 +457,10 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
             {activeTab === 'INSTITUTIONS'
               ? '🏢 Instituciones Educativas'
               : activeTab === 'USERS'
-              ? '👥 Personal & Usuarios'
-              : activeTab === 'LOGS'
-              ? '🖥️ Consola de Acciones'
-              : '🛡️ Control de Membresías'}
+                ? '👥 Personal & Usuarios'
+                : activeTab === 'LOGS'
+                  ? '🖥️ Consola de Acciones'
+                  : '🛡️ Control de Membresías'}
           </span>
         </div>
 

@@ -32,11 +32,14 @@ import {
   PhoneCall,
   ShieldCheck,
   AlertTriangle,
-  Menu
+  Menu,
+  Smartphone,
+  RefreshCw
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { User, Institution } from '../types';
 import { db, exportDatabaseBackup, importDatabaseBackup } from '../db';
+import { subscribeSyncStatus, flushPendingSync, type SyncStatusSnapshot } from '../lib/supabaseSync';
 
 interface HeaderProps {
   currentUser: User;
@@ -331,8 +334,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   const instBadge = getInstitutionBadge(currentInstitution?.type);
 
-  // Estado de conexión en tiempo real
+  // Estado de conexión, sincronización offline y botón de instalación PWA
   const [isOnline, setIsOnline] = React.useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [syncStatus, setSyncStatus] = React.useState<SyncStatusSnapshot>({ pendingCount: 0, isSyncing: false, lastSyncedAt: null });
+  const [installPromptEvent, setInstallPromptEvent] = React.useState<any>(null);
   const [isBackingUp, setIsBackingUp] = React.useState(false);
   const [backupSuccess, setBackupSuccess] = React.useState(false);
   const [isRestoring, setIsRestoring] = React.useState(false);
@@ -341,13 +346,35 @@ export const Header: React.FC<HeaderProps> = ({
   React.useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const handleAppInstalled = () => {
+      setInstallPromptEvent(null);
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    const unsubSync = subscribeSyncStatus(setSyncStatus);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      unsubSync();
     };
   }, []);
+
+  const handleInstallPWA = async () => {
+    if (!installPromptEvent) return;
+    installPromptEvent.prompt();
+    const result = await installPromptEvent.userChoice;
+    if (result?.outcome === 'accepted') {
+      setInstallPromptEvent(null);
+    }
+  };
 
   // Generar y descargar copia de seguridad express en 1-Clic
   const handleExpressBackup = async () => {
@@ -482,25 +509,95 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right side controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          {/* Dynamic Offline/Online status badge */}
+          {/* Dynamic Offline/Online + Cloud Sync status badge */}
           <div
             className="badge"
+            onClick={() => {
+              if (isOnline && syncStatus.pendingCount > 0) {
+                void flushPendingSync();
+              }
+            }}
             style={{
-              background: isOnline ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.15)',
-              color: isOnline ? '#10b981' : '#f59e0b',
-              border: `1px solid ${isOnline ? 'rgba(16, 185, 129, 0.25)' : 'rgba(245, 158, 11, 0.3)'}`,
+              background: !isOnline
+                ? 'rgba(245, 158, 11, 0.15)'
+                : syncStatus.isSyncing || syncStatus.pendingCount > 0
+                ? 'rgba(37, 99, 235, 0.14)'
+                : 'rgba(16, 185, 129, 0.12)',
+              color: !isOnline
+                ? '#f59e0b'
+                : syncStatus.isSyncing || syncStatus.pendingCount > 0
+                ? '#2563eb'
+                : '#10b981',
+              border: `1px solid ${
+                !isOnline
+                  ? 'rgba(245, 158, 11, 0.3)'
+                  : syncStatus.isSyncing || syncStatus.pendingCount > 0
+                  ? 'rgba(37, 99, 235, 0.3)'
+                  : 'rgba(16, 185, 129, 0.25)'
+              }`,
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
               padding: '4px 10px',
               fontWeight: 700,
-              fontSize: '0.75rem'
+              fontSize: '0.75rem',
+              cursor: isOnline && syncStatus.pendingCount > 0 ? 'pointer' : 'default'
             }}
-            title={isOnline ? 'Conexión activa y sincronizada con la nube.' : 'Sin conexión a internet. Tus cambios locales se enviarán automáticamente al volver la conexión.'}
+            title={
+              !isOnline
+                ? syncStatus.pendingCount > 0
+                  ? `Sin conexión. Hay ${syncStatus.pendingCount} cambio(s) guardados en tu equipo que se subirán automáticamente al volver internet.`
+                  : 'Sin conexión a internet. Podés seguir trabajando: tus cambios se guardarán localmente y se sincronizarán al reconectar.'
+                : syncStatus.isSyncing
+                ? 'Sincronizando cambios pendientes con la nube...'
+                : syncStatus.pendingCount > 0
+                ? `${syncStatus.pendingCount} cambio(s) por subir. Hacé clic para sincronizar ahora.`
+                : 'Conexión activa y sincronizada con la nube.'
+            }
           >
-            {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
-            <span>{isOnline ? 'En Línea' : 'Sin Conexión'}</span>
+            {!isOnline ? (
+              <WifiOff size={13} />
+            ) : syncStatus.isSyncing || syncStatus.pendingCount > 0 ? (
+              <RefreshCw size={13} className={syncStatus.isSyncing ? 'animate-spin' : ''} />
+            ) : (
+              <Wifi size={13} />
+            )}
+            <span>
+              {!isOnline
+                ? syncStatus.pendingCount > 0
+                  ? `Sin Conexión • ${syncStatus.pendingCount} pend.`
+                  : 'Sin Conexión'
+                : syncStatus.isSyncing
+                ? `Sincronizando${syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}...`
+                : syncStatus.pendingCount > 0
+                ? `Subiendo (${syncStatus.pendingCount})`
+                : 'En Línea'}
+            </span>
           </div>
+
+          {/* Botón Instalar App (PWA) cuando el navegador lo ofrece */}
+          {installPromptEvent && (
+            <button
+              type="button"
+              onClick={handleInstallPWA}
+              className="btn btn-sm btn-primary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                padding: '4px 10px',
+                borderRadius: '8px',
+                background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                border: 'none'
+              }}
+              title="Instalar ALL-IN en tu computadora o celular para abrirlo incluso sin internet"
+            >
+              <Smartphone size={13} />
+              <span>Instalar App</span>
+            </button>
+          )}
 
           {/* Botón Respaldo Express 1-Clic */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
