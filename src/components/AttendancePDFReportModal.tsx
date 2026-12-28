@@ -235,182 +235,224 @@ export const AttendancePDFReportModal: React.FC<AttendancePDFReportModalProps> =
     </div>
   );
 
-  // Render a clean group attendance sheet for a single period
-  const renderGrupalPeriodTable = (periodTitle: string, sessList: ClassSession[], subtitleExtra?: string) => (
-    <div className="pdf-page" style={{ marginBottom: '32px' }}>
-      {/* Header Institucional de Hoja */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: '2px solid #0f172a',
-          paddingBottom: '12px',
-          marginBottom: '14px'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <img
-            src={DEMO_LOGO_BASE64}
-            alt="Logo Institucional"
-            style={{ width: '44px', height: '44px', objectFit: 'contain' }}
-          />
-          <div>
-            <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-              Ministerio de Educación Pública • República de Costa Rica
-            </div>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: '#0f172a', margin: '2px 0' }}>
-              {institutionName}
-            </h2>
-            <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-              Registro de Asistencia y Ausencias • <strong>{periodTitle}</strong> {subtitleExtra ? `• ${subtitleExtra}` : ''}
-            </div>
-          </div>
-        </div>
+  // Render a clean group attendance sheet for a single period (auto-paginated with official header on every page)
+  const renderGrupalPeriodTable = (periodTitle: string, sessList: ClassSession[], subtitleExtra?: string) => {
+    const MAX_SINGLE = 20;
+    const MAX_INTERMEDIATE = 22;
+    const MAX_LAST = 19;
 
-        <div style={{ textAlign: 'right', fontSize: '0.76rem', color: '#475569' }}>
-          <div><strong>Periodo:</strong> {periodTitle}</div>
-          <div><strong>Sección:</strong> {group.sectionCode}</div>
-          <div><strong>Asignatura:</strong> {subject.name}</div>
-          <div><strong>Docente:</strong> {teacherName}</div>
-          <div><strong>Fecha de Emisión:</strong> {formatDateDMY(new Date().toISOString())}</div>
-        </div>
-      </div>
+    const studentPages: { rows: Student[]; startIndex: number }[] = [];
+    if (students.length <= MAX_SINGLE) {
+      studentPages.push({ rows: students, startIndex: 0 });
+    } else {
+      let cursor = 0;
+      while (cursor < students.length) {
+        const remaining = students.length - cursor;
+        if (remaining <= MAX_LAST) {
+          studentPages.push({ rows: students.slice(cursor), startIndex: cursor });
+          break;
+        }
+        const chunkSize = remaining <= MAX_INTERMEDIATE ? Math.ceil(remaining / 2) : MAX_INTERMEDIATE;
+        studentPages.push({ rows: students.slice(cursor, cursor + chunkSize), startIndex: cursor });
+        cursor += chunkSize;
+      }
+    }
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-        <h4 style={{ fontSize: '0.88rem', fontWeight: 800, textTransform: 'uppercase', color: '#0f172a', margin: 0 }}>
-          Nómina de Asistencia • {periodTitle}
-        </h4>
-        <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
-          Total Estudiantes: <strong>{students.length}</strong> • Lecciones Registradas: <strong>{sessList.reduce((acc, s) => acc + (s.lessonsCount || 1), 0)}</strong>
-        </span>
-      </div>
+    return (
+      <>
+        {studentPages.map((pg, pageIdx) => {
+          const isLastPage = pageIdx === studentPages.length - 1;
+          const totalPages = studentPages.length;
+          return (
+            <div key={`${periodTitle}-p-${pageIdx}`} className="pdf-page" style={{ marginBottom: '28px' }}>
+              {/* Header Institucional de Hoja */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderBottom: '2px solid #0f172a',
+                  paddingBottom: '10px',
+                  marginBottom: '12px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  <img
+                    src={DEMO_LOGO_BASE64}
+                    alt="Logo Institucional"
+                    style={{ width: '44px', height: '44px', objectFit: 'contain' }}
+                  />
+                  <div>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#475569', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                      Ministerio de Educación Pública • República de Costa Rica
+                    </div>
+                    <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: '#0f172a', margin: '2px 0' }}>
+                      {institutionName}
+                    </h2>
+                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                      Registro de Asistencia y Ausencias • <strong>{periodTitle}</strong> {subtitleExtra ? `• ${subtitleExtra}` : ''}
+                    </div>
+                  </div>
+                </div>
 
-      <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '6px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
-              <th style={{ padding: '5px 6px', width: '28px', textAlign: 'center' }}>#</th>
-              <th style={{ padding: '5px 6px', width: '85px', fontFamily: 'monospace' }}>Cédula</th>
-              <th style={{ padding: '5px 8px', minWidth: '150px' }}>Estudiante</th>
-              <th style={{ padding: '5px 6px', textAlign: 'center', width: '60px', background: '#eef2ff', color: '#3730a3', fontWeight: 800 }}>
-                % ({asisWeight}%)
-              </th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#dc2626', fontWeight: 800 }}>AI</th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#d97706', fontWeight: 800 }}>ESC</th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#4f46e5', fontWeight: 800 }}>T</th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#16a34a', fontWeight: 800 }}>AJ</th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '40px', color: '#166534', fontWeight: 800 }}>Pres.</th>
-              <th style={{ padding: '5px 5px', textAlign: 'center', width: '40px', fontWeight: 700 }}>Total</th>
-              {sessList.map(sess => (
-                <th
-                  key={sess.id}
-                  style={{
-                    padding: '3px 4px',
-                    textAlign: 'center',
-                    borderLeft: '1px solid #e2e8f0',
-                    minWidth: '45px',
-                    fontSize: '0.68rem'
-                  }}
-                >
-                  <div style={{ fontWeight: 800, color: '#3730a3' }}>{formatDateDMY(sess.date).substring(0, 5)}</div>
-                  <div style={{ fontSize: '0.6rem', color: '#64748b' }}>{sess.lessonsCount}L</div>
-                </th>
-              ))}
-              {sessList.length === 0 && (
-                <th style={{ padding: '8px', color: '#64748b', fontStyle: 'italic', textAlign: 'center' }}>
-                  Sin fechas de clase registradas en este periodo
-                </th>
+                <div style={{ textAlign: 'right', fontSize: '0.76rem', color: '#475569' }}>
+                  <div><strong>Periodo:</strong> {periodTitle}</div>
+                  <div><strong>Sección:</strong> {group.sectionCode}</div>
+                  <div><strong>Asignatura:</strong> {subject.name}</div>
+                  <div><strong>Docente:</strong> {teacherName}</div>
+                  <div>
+                    <strong>Emisión:</strong> {formatDateDMY(new Date().toISOString())}
+                    {totalPages > 1 && <strong style={{ color: '#1d4ed8', marginLeft: '8px' }}>• Pág. {pageIdx + 1}/{totalPages}</strong>}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <h4 style={{ fontSize: '0.88rem', fontWeight: 800, textTransform: 'uppercase', color: '#0f172a', margin: 0 }}>
+                  Nómina de Asistencia • {periodTitle}
+                </h4>
+                <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                  Total Estudiantes: <strong>{students.length}</strong> • Lecciones Registradas: <strong>{sessList.reduce((acc, s) => acc + (s.lessonsCount || 1), 0)}</strong>
+                </span>
+              </div>
+
+              <div style={{ overflowX: 'auto', border: '1px solid #cbd5e1', borderRadius: '6px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.74rem', textAlign: 'left' }}>
+                  <thead>
+                    <tr style={{ background: '#f1f5f9', borderBottom: '2px solid #cbd5e1' }}>
+                      <th style={{ padding: '5px 6px', width: '28px', textAlign: 'center' }}>#</th>
+                      <th style={{ padding: '5px 6px', width: '85px', fontFamily: 'monospace' }}>Cédula</th>
+                      <th style={{ padding: '5px 8px', minWidth: '150px' }}>Estudiante</th>
+                      <th style={{ padding: '5px 6px', textAlign: 'center', width: '60px', background: '#eef2ff', color: '#3730a3', fontWeight: 800 }}>
+                        % ({asisWeight}%)
+                      </th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#dc2626', fontWeight: 800 }}>AI</th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#d97706', fontWeight: 800 }}>ESC</th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#4f46e5', fontWeight: 800 }}>T</th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '35px', color: '#16a34a', fontWeight: 800 }}>AJ</th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '40px', color: '#166534', fontWeight: 800 }}>Pres.</th>
+                      <th style={{ padding: '5px 5px', textAlign: 'center', width: '40px', fontWeight: 700 }}>Total</th>
+                      {sessList.map(sess => (
+                        <th
+                          key={sess.id}
+                          style={{
+                            padding: '3px 4px',
+                            textAlign: 'center',
+                            borderLeft: '1px solid #e2e8f0',
+                            minWidth: '45px',
+                            fontSize: '0.68rem'
+                          }}
+                        >
+                          <div style={{ fontWeight: 800, color: '#3730a3' }}>{formatDateDMY(sess.date).substring(0, 5)}</div>
+                          <div style={{ fontSize: '0.6rem', color: '#64748b' }}>{sess.lessonsCount}L</div>
+                        </th>
+                      ))}
+                      {sessList.length === 0 && (
+                        <th style={{ padding: '8px', color: '#64748b', fontStyle: 'italic', textAlign: 'center' }}>
+                          Sin fechas de clase registradas en este periodo
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pg.rows.map((st, idx) => {
+                      const globalIdx = pg.startIndex + idx;
+                      const stats = computeStatsForSessions(st.id, sessList);
+
+                      return (
+                        <tr
+                          key={st.id}
+                          style={{
+                            borderBottom: '1px solid #e2e8f0',
+                            background: globalIdx % 2 === 0 ? '#ffffff' : '#f8fafc'
+                          }}
+                        >
+                          <td style={{ padding: '4px 6px', textAlign: 'center', color: '#64748b' }}>{globalIdx + 1}</td>
+                          <td style={{ padding: '4px 6px', fontFamily: 'monospace', fontSize: '0.7rem' }}>{st.idNumber}</td>
+                          <td style={{ padding: '4px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            {st.firstLastName} {st.secondLastName} {st.firstName}
+                          </td>
+                          <td style={{ padding: '4px 6px', textAlign: 'center', fontWeight: 800, background: '#f8fafc', color: stats.finalPercent >= (asisWeight * 0.8) ? '#16a34a' : '#dc2626' }}>
+                            {stats.finalPercent}%
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.unexcused > 0 ? '#dc2626' : '#64748b', fontWeight: stats.unexcused > 0 ? 800 : 500 }}>
+                            {stats.unexcused}
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.escapes > 0 ? '#d97706' : '#64748b', fontWeight: stats.escapes > 0 ? 800 : 500 }}>
+                            {stats.escapes}
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.tardies > 0 ? '#4f46e5' : '#64748b', fontWeight: stats.tardies > 0 ? 800 : 500 }}>
+                            {stats.tardies}
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.excused > 0 ? '#16a34a' : '#64748b', fontWeight: stats.excused > 0 ? 800 : 500 }}>
+                            {stats.excused}
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', color: '#166534', fontWeight: 700 }}>
+                            {stats.presents}
+                          </td>
+                          <td style={{ padding: '4px 5px', textAlign: 'center', fontWeight: 700 }}>
+                            {stats.totalLessonsCount}
+                          </td>
+
+                          {sessList.map(sess => {
+                            const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === st.id);
+                            const att = det?.attendance || 'PRESENT';
+
+                            const label = att === 'PRESENT' ? 'P' : att === 'UNEXCUSED_ABSENCE' ? 'AI' : att === 'LESSON_ESCAPE' ? 'ESC' : att === 'TARDY' ? 'T' : 'AJ';
+                            const color = att === 'PRESENT' ? '#166534' : att === 'UNEXCUSED_ABSENCE' ? '#dc2626' : att === 'LESSON_ESCAPE' ? '#d97706' : att === 'TARDY' ? '#4f46e5' : '#0891b2';
+                            const bg = att === 'PRESENT' ? '#f0fdf4' : att === 'UNEXCUSED_ABSENCE' ? '#fee2e2' : att === 'LESSON_ESCAPE' ? '#fef3c7' : att === 'TARDY' ? '#e0e7ff' : '#ecfeff';
+
+                            return (
+                              <td
+                                key={sess.id}
+                                style={{
+                                  padding: '3px 4px',
+                                  textAlign: 'center',
+                                  borderLeft: '1px solid #e2e8f0',
+                                  fontWeight: 800,
+                                  fontSize: '0.66rem',
+                                  color,
+                                  background: att === 'PRESENT' ? 'transparent' : bg
+                                }}
+                              >
+                                {label}
+                              </td>
+                            );
+                          })}
+                          {sessList.length === 0 && (
+                            <td style={{ padding: '6px', textAlign: 'center', color: '#94a3b8' }}>—</td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {isLastPage ? (
+                <>
+                  {/* Simbología Oficial MEP */}
+                  <div style={{ marginTop: '10px', padding: '6px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.68rem', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                    <div><strong>Simbología MEP:</strong></div>
+                    <div><span style={{ color: '#166534', fontWeight: 800 }}>P</span>: Presente</div>
+                    <div><span style={{ color: '#dc2626', fontWeight: 800 }}>AI</span>: Aus. Injustificada</div>
+                    <div><span style={{ color: '#d97706', fontWeight: 800 }}>ESC</span>: Fuga / Escape</div>
+                    <div><span style={{ color: '#4f46e5', fontWeight: 800 }}>T</span>: Tardía (2 T = 1 AI)</div>
+                    <div><span style={{ color: '#0891b2', fontWeight: 800 }}>AJ</span>: Aus. Justificada</div>
+                  </div>
+                  {renderSignatures()}
+                </>
+              ) : (
+                <div style={{ textAlign: 'right', fontSize: '0.72rem', color: '#475569', fontStyle: 'italic', marginTop: '8px' }}>
+                  Continúa en la página {pageIdx + 2} de {totalPages}...
+                </div>
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {students.map((st, idx) => {
-              const stats = computeStatsForSessions(st.id, sessList);
-
-              return (
-                <tr
-                  key={st.id}
-                  style={{
-                    borderBottom: '1px solid #e2e8f0',
-                    background: idx % 2 === 0 ? '#ffffff' : '#f8fafc'
-                  }}
-                >
-                  <td style={{ padding: '4px 6px', textAlign: 'center', color: '#64748b' }}>{idx + 1}</td>
-                  <td style={{ padding: '4px 6px', fontFamily: 'monospace', fontSize: '0.7rem' }}>{st.idNumber}</td>
-                  <td style={{ padding: '4px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                    {st.firstLastName} {st.secondLastName} {st.firstName}
-                  </td>
-                  <td style={{ padding: '4px 6px', textAlign: 'center', fontWeight: 800, background: '#f8fafc', color: stats.finalPercent >= (asisWeight * 0.8) ? '#16a34a' : '#dc2626' }}>
-                    {stats.finalPercent}%
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.unexcused > 0 ? '#dc2626' : '#64748b', fontWeight: stats.unexcused > 0 ? 800 : 500 }}>
-                    {stats.unexcused}
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.escapes > 0 ? '#d97706' : '#64748b', fontWeight: stats.escapes > 0 ? 800 : 500 }}>
-                    {stats.escapes}
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.tardies > 0 ? '#4f46e5' : '#64748b', fontWeight: stats.tardies > 0 ? 800 : 500 }}>
-                    {stats.tardies}
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', color: stats.excused > 0 ? '#16a34a' : '#64748b', fontWeight: stats.excused > 0 ? 800 : 500 }}>
-                    {stats.excused}
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', color: '#166534', fontWeight: 700 }}>
-                    {stats.presents}
-                  </td>
-                  <td style={{ padding: '4px 5px', textAlign: 'center', fontWeight: 700 }}>
-                    {stats.totalLessonsCount}
-                  </td>
-
-                  {sessList.map(sess => {
-                    const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === st.id);
-                    const att = det?.attendance || 'PRESENT';
-
-                    const label = att === 'PRESENT' ? 'P' : att === 'UNEXCUSED_ABSENCE' ? 'AI' : att === 'LESSON_ESCAPE' ? 'ESC' : att === 'TARDY' ? 'T' : 'AJ';
-                    const color = att === 'PRESENT' ? '#166534' : att === 'UNEXCUSED_ABSENCE' ? '#dc2626' : att === 'LESSON_ESCAPE' ? '#d97706' : att === 'TARDY' ? '#4f46e5' : '#0891b2';
-                    const bg = att === 'PRESENT' ? '#f0fdf4' : att === 'UNEXCUSED_ABSENCE' ? '#fee2e2' : att === 'LESSON_ESCAPE' ? '#fef3c7' : att === 'TARDY' ? '#e0e7ff' : '#ecfeff';
-
-                    return (
-                      <td
-                        key={sess.id}
-                        style={{
-                          padding: '3px 4px',
-                          textAlign: 'center',
-                          borderLeft: '1px solid #e2e8f0',
-                          fontWeight: 800,
-                          fontSize: '0.66rem',
-                          color,
-                          background: att === 'PRESENT' ? 'transparent' : bg
-                        }}
-                      >
-                        {label}
-                      </td>
-                    );
-                  })}
-                  {sessList.length === 0 && (
-                    <td style={{ padding: '6px', textAlign: 'center', color: '#94a3b8' }}>—</td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Simbología Oficial MEP */}
-      <div style={{ marginTop: '10px', padding: '6px 12px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.68rem', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-        <div><strong>Simbología MEP:</strong></div>
-        <div><span style={{ color: '#166534', fontWeight: 800 }}>P</span>: Presente</div>
-        <div><span style={{ color: '#dc2626', fontWeight: 800 }}>AI</span>: Aus. Injustificada</div>
-        <div><span style={{ color: '#d97706', fontWeight: 800 }}>ESC</span>: Fuga / Escape</div>
-        <div><span style={{ color: '#4f46e5', fontWeight: 800 }}>T</span>: Tardía (2 T = 1 AI)</div>
-        <div><span style={{ color: '#0891b2', fontWeight: 800 }}>AJ</span>: Aus. Justificada</div>
-      </div>
-
-      {renderSignatures()}
-    </div>
-  );
+            </div>
+          );
+        })}
+      </>
+    );
+  };
 
   // Render the final consolidated annual summary table (fits perfectly on 1 standard page)
   const renderGrupalAnnualSummaryTable = () => (

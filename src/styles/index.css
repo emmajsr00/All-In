@@ -156,12 +156,12 @@ body {
 /* Global Input & Select Field Styling */
 .input-field {
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: 0.9rem;
   color: var(--text-main);
   background: var(--bg-main);
   border: 1.5px solid var(--border-subtle);
   border-radius: 10px;
-  padding: 9px 12px;
+  padding: 10px 14px;
   line-height: 1.4;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
   outline: none;
@@ -189,8 +189,8 @@ body {
 }
 
 .btn-sm {
-  padding: 5px 10px;
-  font-size: 0.8rem;
+  padding: 7px 13px;
+  font-size: 0.84rem;
   border-radius: var(--radius-sm);
 }
 
@@ -394,6 +394,12 @@ body {
    Garantiza fondo blanco oficial MEP y nitidez máxima sin cortes
    ======================================================== */
 .exporting-pdf {
+  --bg-main: #ffffff !important;
+  --bg-surface: #f8fafc !important;
+  --bg-card: #ffffff !important;
+  --text-main: #0f172a !important;
+  --text-muted: #475569 !important;
+  --border-subtle: #cbd5e1 !important;
   background: #ffffff !important;
   color: #0f172a !important;
   box-shadow: none !important;
@@ -419,6 +425,13 @@ body {
 .exporting-pdf th,
 .exporting-pdf td {
   border-color: #cbd5e1 !important;
+}
+
+.exporting-pdf td div {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  max-width: none !important;
 }
 
 /* ========================================================
@@ -485,4 +498,110 @@ input[type="number"].clean-number {
   max-height: 90vh !important;
   overflow-y: auto !important;
   width: 100% !important;
+}
+
+/* ========================================================
+   ANIMACIONES SUAVES DEL BANNER ESTUDIANTIL (ALL-IN)
+   ======================================================== */
+@keyframes eduFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(6px, -12px, 0) rotate(5deg);
+  }
+}
+
+@keyframes eduFloatSlowReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-8px, 10px, 0) rotate(-6deg);
+  }
+}
+
+@keyframes eduFloatMed {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(10px, -9px, 0) rotate(6deg);
+  }
+}
+
+@keyframes eduFloatDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  33% {
+    transform: translate3d(10px, -7px, 0);
+  }
+  66% {
+    transform: translate3d(-6px, 6px, 0);
+  }
+}
+
+@keyframes eduAuroraPulse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(-16px, 12px, 0) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes eduTwinkle {
+  0%, 100% {
+    transform: scale(0.85) rotate(0deg);
+    opacity: 0.2;
+  }
+  50% {
+    transform: scale(1.2) rotate(20deg);
+    opacity: 0.55;
+  }
+}
+
+.edu-float-slow {
+  animation: eduFloatSlow 9s ease-in-out infinite;
+}
+
+.edu-float-slow-reverse {
+  animation: eduFloatSlowReverse 11s ease-in-out infinite;
+}
+
+.edu-float-med {
+  animation: eduFloatMed 7.5s ease-in-out infinite;
+}
+
+.edu-float-drift {
+  animation: eduFloatDrift 12s ease-in-out infinite;
+}
+
+.edu-aurora-orb-1 {
+  animation: eduAuroraPulse 14s ease-in-out infinite;
+}
+
+.edu-aurora-orb-2 {
+  animation: eduAuroraPulse 17s ease-in-out infinite reverse;
+}
+
+.edu-aurora-orb-3 {
+  animation: eduAuroraPulse 15s ease-in-out infinite 2s;
+}
+
+.edu-twinkle {
+  animation: eduTwinkle 4.5s ease-in-out infinite;
+}
+
+.edu-twinkle-delay {
+  animation: eduTwinkle 5.5s ease-in-out infinite 1.8s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edu-backdrop-layer * {
+    animation: none !important;
+  }
 }

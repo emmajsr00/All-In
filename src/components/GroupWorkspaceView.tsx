@@ -98,6 +98,17 @@ interface GroupWorkspaceViewProps {
   examGrades: ExamGrade[];
   projectGrades: ProjectGrade[];
   portfolioGrades: PortfolioGrade[];
+  liveScheduledClass?: {
+    assignment: TeacherAssignment;
+    group: Group;
+    subject: Subject;
+    startTime: string;
+    endTime: string;
+    lessonsCount: number;
+    classroom?: string;
+  } | null;
+  suggestedLessonsCount?: number;
+  onSwitchToAssignment?: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
   onBackToDashboard: () => void;
   onOpenRubricsConfig: () => void;
   onDataChanged: () => void;
@@ -133,6 +144,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   examGrades,
   projectGrades,
   portfolioGrades,
+  liveScheduledClass,
+  suggestedLessonsCount,
+  onSwitchToAssignment,
   onBackToDashboard,
   onOpenRubricsConfig,
   onDataChanged
@@ -168,9 +182,17 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   // Modal para agregar una nueva sesión/clase
   const [showAddSessionModal, setShowAddSessionModal] = useState(false);
   const [newSessionDate, setNewSessionDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newSessionLessonsStr, setNewSessionLessonsStr] = useState('2');
+  const [newSessionLessonsStr, setNewSessionLessonsStr] = useState(
+    suggestedLessonsCount ? String(suggestedLessonsCount) : '2'
+  );
   const [newSessionTopic, setNewSessionTopic] = useState('');
   const [newSessionIndicatorId, setNewSessionIndicatorId] = useState<string>(indicators[0]?.id || '');
+
+  React.useEffect(() => {
+    if (suggestedLessonsCount && suggestedLessonsCount >= 1) {
+      setNewSessionLessonsStr(String(suggestedLessonsCount));
+    }
+  }, [assignment.id, suggestedLessonsCount]);
 
   // Estudiante activo resaltado al calificar
   const [activeGradingStudentId, setActiveGradingStudentId] = useState<string | null>(null);
@@ -1107,7 +1129,70 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Top Header & Actions Bar */}
+      {/* Banner Inteligente: Aviso si el docente abrió una clase distinta a la que le corresponde en este momento según su horario */}
+      {liveScheduledClass && liveScheduledClass.assignment.id !== assignment.id && (
+        <div
+          className="glass-panel no-print"
+          style={{
+            padding: '12px 18px',
+            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(217, 119, 6, 0.08) 100%)',
+            border: '1.5px solid rgba(245, 158, 11, 0.45)',
+            borderRadius: '14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 320px' }}>
+            <div style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
+              background: '#f59e0b',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}>
+              <Clock size={18} />
+            </div>
+            <div style={{ fontSize: '0.88rem', lineHeight: 1.35 }}>
+              <div style={{ fontWeight: 800, color: '#b45309' }}>
+                En este momento la clase que debes evaluar es:
+              </div>
+              <div style={{ fontWeight: 900, color: 'var(--text-main)', marginTop: '2px' }}>
+                {liveScheduledClass.group.groupName || `Sección ${liveScheduledClass.group.sectionCode}`} — {liveScheduledClass.subject.name}{' '}
+                <span style={{ fontWeight: 700, color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                  ({liveScheduledClass.startTime} – {liveScheduledClass.endTime} • {liveScheduledClass.lessonsCount} {liveScheduledClass.lessonsCount === 1 ? 'lección' : 'lecciones'}
+                  {liveScheduledClass.classroom ? ` • 📍 ${liveScheduledClass.classroom}` : ''})
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {onSwitchToAssignment && (
+            <button
+              type="button"
+              onClick={() => onSwitchToAssignment(liveScheduledClass.assignment, liveScheduledClass.lessonsCount)}
+              className="btn btn-primary btn-sm"
+              style={{
+                background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                border: 'none',
+                fontWeight: 800,
+                padding: '8px 14px',
+                color: '#ffffff',
+                flexShrink: 0
+              }}
+            >
+              Ir a evaluar esa clase ({liveScheduledClass.lessonsCount} lec.) →
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Top Header & Actions Bar */}
       <div className="glass-panel no-print" style={{
         padding: '16px 24px',
@@ -1290,7 +1375,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
       </div>
 
-        /* WORKSPACE LAYOUT: SIDEBAR IZQUIERDO + CONTENIDO DERECHO */
+      {/* WORKSPACE LAYOUT: SIDEBAR IZQUIERDO + CONTENIDO DERECHO */}
       <div className="workspace-main-grid" style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '16px', alignItems: 'start' }}>
 
         {/* SIDEBAR LATERAL IZQUIERDO */}

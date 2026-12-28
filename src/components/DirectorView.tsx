@@ -67,8 +67,11 @@ import { SectionReportModal } from './SectionReportModal';
 import { NewAcademicYearModal } from './NewAcademicYearModal';
 import { ChangeSectionModal } from './ChangeSectionModal';
 import { StudentProfileModal } from './StudentProfileModal';
+import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
+import { ParentAlertsView } from './ParentAlertsView';
 
 interface DirectorViewProps {
+  currentUser?: User;
   institutionId: string;
   institutionName: string;
   institutionType?: InstitutionType;
@@ -86,14 +89,15 @@ interface DirectorViewProps {
   examGrades?: ExamGrade[];
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
-  activeTab?: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY';
-  onChangeTab?: (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY') => void;
+  activeTab?: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS';
+  onChangeTab?: (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS') => void;
   openManageInstTrigger?: number;
   onOpenGroupGradebook: (assignment: TeacherAssignment) => void;
   onDataChanged?: () => void;
 }
 
 export const DirectorView: React.FC<DirectorViewProps> = ({
+  currentUser,
   institutionId,
   institutionName,
   institutionType = 'COLLEGE',
@@ -117,9 +121,9 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   onOpenGroupGradebook,
   onDataChanged
 }) => {
-  const [internalTab, setInternalTab] = useState<'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY'>('ACADEMIC');
+  const [internalTab, setInternalTab] = useState<'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS'>('ACADEMIC');
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY') => {
+  const setActiveTab = (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS') => {
     setInternalTab(tab);
     if (onChangeTab) onChangeTab(tab);
   };
@@ -138,7 +142,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   const [studentRegistrySectionFilter, setStudentRegistrySectionFilter] = useState<string | 'ALL'>('ALL');
   const [studentRegistryStatusFilter, setStudentRegistryStatusFilter] = useState<string | 'ALL'>('ALL');
   const [selectedStudentIdsForBatch, setSelectedStudentIdsForBatch] = useState<string[]>([]);
-  
+
   // Modales de Alumnos: Perfil/Expediente y Cambio de Sección
   const [viewingProfileStudent, setViewingProfileStudent] = useState<Student | null>(null);
   const [changeSectionModalData, setChangeSectionModalData] = useState<{
@@ -331,6 +335,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
+  const [assignClassroom, setAssignClassroom] = useState<string>('');
   const [isGuiaAssignment, setIsGuiaAssignment] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -350,6 +355,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   const [staffPassword, setStaffPassword] = useState('123');
   const [staffRole, setStaffRole] = useState<'TEACHER' | 'ADMIN' | 'DIRECTOR'>('TEACHER');
   const [staffTitle, setStaffTitle] = useState('');
+  const [staffClassroom, setStaffClassroom] = useState('');
   const [staffIdNumber, setStaffIdNumber] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffAvatarUrl, setStaffAvatarUrl] = useState('');
@@ -413,6 +419,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   }, [institutionId]);
 
   // Estados para Supervisión de Calificaciones
+  const [supervisionViewMode, setSupervisionViewMode] = useState<'BY_SECTION' | 'BY_SUBJECT'>('BY_SECTION');
   const [supervisionSearchQuery, setSupervisionSearchQuery] = useState('');
   const [supervisionGradeFilter, setSupervisionGradeFilter] = useState<number | 'ALL'>('ALL');
   const [supervisionSectionFilter, setSupervisionSectionFilter] = useState<string | 'ALL'>('ALL');
@@ -432,6 +439,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
 
   // Modal de Reportes / Boletines de Sección
   const [reportGroup, setReportGroup] = useState<Group | null>(null);
+  const [reportGroupInitialMode, setReportGroupInitialMode] = useState<'GRUPAL' | 'INDIVIDUAL'>('GRUPAL');
   const [sectionReportMode, setSectionReportMode] = useState<'GRUPAL' | 'INDIVIDUAL'>('GRUPAL');
   const [selectedReportStudentId, setSelectedReportStudentId] = useState<string>('');
   const [reportSessions, setReportSessions] = useState<ClassSession[]>([]);
@@ -600,6 +608,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
       teacherId: selectedTeacherId,
       groupId: selectedGroupId,
       subjectId: selectedSubjectId,
+      classroom: assignClassroom.trim() || undefined,
       isGuia: isGuiaAssignment
     };
 
@@ -639,6 +648,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
     setSelectedGroupId('');
     setSelectedSubjectId('');
     setSelectedTeacherId('');
+    setAssignClassroom('');
     setIsGuiaAssignment(false);
     if (onDataChanged) onDataChanged();
   };
@@ -742,6 +752,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
       phone: staffPhone.trim() || undefined,
       avatarUrl: staffAvatarUrl.trim() || undefined,
       title: staffTitle.trim() || (staffRole === 'DIRECTOR' ? 'Director(a)' : staffRole === 'ADMIN' ? 'Administrativo' : 'Docente'),
+      defaultClassroom: staffClassroom.trim() || undefined,
       membershipStatus: 'ACTIVE',
       membershipPlan: 'ANNUAL'
     };
@@ -752,6 +763,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
     setStaffEmail('');
     setStaffPassword('123');
     setStaffTitle('');
+    setStaffClassroom('');
     setStaffIdNumber('');
     setStaffPhone('');
     setStaffAvatarUrl('');
@@ -780,6 +792,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
       email: cleanEmail,
       role: editingStaffUser.role,
       title: editingStaffUser.title?.trim() || undefined,
+      defaultClassroom: editingStaffUser.defaultClassroom?.trim() || undefined,
       password: editingStaffUser.password || '123',
       idNumber: editingStaffUser.idNumber?.trim() || undefined,
       phone: editingStaffUser.phone?.trim() || undefined,
@@ -840,9 +853,12 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         padding: '24px',
         background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.12) 0%, rgba(124, 58, 237, 0.08) 100%)',
         border: '1px solid rgba(79, 70, 229, 0.25)',
-        borderRadius: '16px'
+        borderRadius: '16px',
+        position: 'relative',
+        overflow: 'hidden'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
+        <StudentAnimatedBackdrop variant="banner" />
+        <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
             {/* Foto / Logo de la Institución */}
             <div style={{
@@ -1018,16 +1034,18 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           <span className="badge" style={{
             background:
               activeTab === 'STUDENTS_REGISTRY' ? 'rgba(2, 132, 199, 0.14)' :
-              activeTab === 'SUPERVISION' ? 'rgba(16, 185, 129, 0.14)' :
-              activeTab === 'STAFF' ? 'rgba(139, 92, 246, 0.14)' :
-              activeTab === 'SCHEDULES' ? 'rgba(245, 158, 11, 0.14)' :
-              'rgba(79, 70, 229, 0.14)',
+                activeTab === 'SUPERVISION' ? 'rgba(16, 185, 129, 0.14)' :
+                  activeTab === 'STAFF' ? 'rgba(139, 92, 246, 0.14)' :
+                    activeTab === 'SCHEDULES' ? 'rgba(245, 158, 11, 0.14)' :
+                      activeTab === 'ALERTS' ? 'rgba(239, 68, 68, 0.14)' :
+                        'rgba(79, 70, 229, 0.14)',
             color:
               activeTab === 'STUDENTS_REGISTRY' ? '#0284c7' :
-              activeTab === 'SUPERVISION' ? '#059669' :
-              activeTab === 'STAFF' ? '#7c3aed' :
-              activeTab === 'SCHEDULES' ? '#d97706' :
-              '#4f46e5',
+                activeTab === 'SUPERVISION' ? '#059669' :
+                  activeTab === 'STAFF' ? '#7c3aed' :
+                    activeTab === 'SCHEDULES' ? '#d97706' :
+                      activeTab === 'ALERTS' ? '#dc2626' :
+                        '#4f46e5',
             fontWeight: 800,
             fontSize: '0.82rem',
             padding: '4px 12px'
@@ -1037,6 +1055,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
             {activeTab === 'SUPERVISION' && 'Supervisión de Calificaciones'}
             {activeTab === 'STAFF' && 'Personal de la Institución'}
             {activeTab === 'SCHEDULES' && 'Creador de Horarios'}
+            {activeTab === 'ALERTS' && 'Alertas y Comunicados a Padres'}
           </span>
         </div>
 
@@ -1217,8 +1236,8 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                 </div>
 
                 {/* Filtros de Grado / Nivel automáticos */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
                     Filtrar por nivel:
                   </span>
                   <button
@@ -1226,10 +1245,10 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                     onClick={() => setSelectedGradeFilter('ALL')}
                     className={`btn btn-sm ${selectedGradeFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
                     style={{
-                      fontSize: '0.78rem',
-                      padding: '4px 12px',
+                      fontSize: '0.86rem',
+                      padding: '7px 16px',
                       borderRadius: '20px',
-                      fontWeight: selectedGradeFilter === 'ALL' ? 700 : 500
+                      fontWeight: selectedGradeFilter === 'ALL' ? 800 : 600
                     }}
                   >
                     Todos ({groups.length})
@@ -1246,10 +1265,10 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                         onClick={() => setSelectedGradeFilter(isSelected ? 'ALL' : grade)}
                         className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
                         style={{
-                          fontSize: '0.78rem',
-                          padding: '4px 12px',
+                          fontSize: '0.86rem',
+                          padding: '7px 16px',
                           borderRadius: '20px',
-                          fontWeight: isSelected ? 700 : 500,
+                          fontWeight: isSelected ? 800 : 600,
                           background: isSelected ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' : undefined
                         }}
                       >
@@ -1833,9 +1852,38 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           return 0;
         });
 
+        // Secciones filtradas y ordenadas naturalmente para vista Por Sección
+        const filteredSupervisionGroups = groups
+          .filter(g => {
+            if (supervisionGradeFilter !== 'ALL' && g.grade !== supervisionGradeFilter) return false;
+            if (supervisionSectionFilter !== 'ALL' && g.id !== supervisionSectionFilter) return false;
+            if (supervisionSearchQuery.trim()) {
+              const q = supervisionSearchQuery.toLowerCase().trim();
+              const codeMatch = g.sectionCode.toLowerCase().includes(q);
+              const nameMatch = (g.groupName || '').toLowerCase().includes(q);
+              const specMatch = (g.specialty || '').toLowerCase().includes(q);
+              const grpAsgs = assignments.filter(a => a.groupId === g.id);
+              const subOrTchMatch = grpAsgs.some(a => {
+                const sub = subjects.find(s => s.id === a.subjectId);
+                const tch = visibleTeachers.find(t => t.id === a.teacherId);
+                return (
+                  (sub && (sub.name.toLowerCase().includes(q) || sub.code.toLowerCase().includes(q))) ||
+                  (tch && tch.name.toLowerCase().includes(q))
+                );
+              });
+              return codeMatch || nameMatch || specMatch || subOrTchMatch;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const gd = a.grade - b.grade;
+            if (gd !== 0) return gd;
+            return (a.sectionCode || '').localeCompare(b.sectionCode || '', undefined, { numeric: true });
+          });
+
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            {/* Cabecera y Explicación */}
+            {/* Cabecera y Selector de Vista (Por Sección vs Por Materia) */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
               <div>
                 <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1843,8 +1891,36 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                   Supervisión y Rendimiento por Sección y Asignatura
                 </h2>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  Monitorea las notas y porcentaje de aprobación para identificar grupos que requieren refuerzo pedagógico.
+                  Consulta las notas completas multi-materia de cada sección, sus boletines oficiales o entra al detalle de cada asignatura.
                 </p>
+              </div>
+
+              <div style={{
+                display: 'flex',
+                background: 'var(--bg-surface)',
+                padding: '4px',
+                borderRadius: '10px',
+                border: '1px solid var(--border-subtle)',
+                gap: '4px'
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setSupervisionViewMode('BY_SECTION')}
+                  className={`btn btn-sm ${supervisionViewMode === 'BY_SECTION' ? 'btn-primary' : 'btn-ghost'}`}
+                  style={{ fontWeight: 700, fontSize: '0.84rem', padding: '7px 14px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Users size={15} />
+                  <span>Por Sección ({filteredSupervisionGroups.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSupervisionViewMode('BY_SUBJECT')}
+                  className={`btn btn-sm ${supervisionViewMode === 'BY_SUBJECT' ? 'btn-primary' : 'btn-ghost'}`}
+                  style={{ fontWeight: 700, fontSize: '0.84rem', padding: '7px 14px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <BookOpen size={15} />
+                  <span>Por Materia ({filteredSupervisionAssignments.length})</span>
+                </button>
               </div>
             </div>
 
@@ -1917,15 +1993,15 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
               </div>
 
               {/* Filtro interactivo por Nivel / Grado */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+                <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
                   Filtrar nivel:
                 </span>
                 <button
                   type="button"
                   onClick={() => setSupervisionGradeFilter('ALL')}
-                  className={`btn btn-sm ${supervisionGradeFilter === 'ALL' ? 'btn-primary' : 'btn-ghost'}`}
-                  style={{ fontSize: '0.75rem', padding: '4px 12px', borderRadius: '20px' }}
+                  className={`btn btn-sm ${supervisionGradeFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ fontSize: '0.85rem', padding: '7px 15px', borderRadius: '20px', fontWeight: 700 }}
                 >
                   Todos ({assignments.length})
                 </button>
@@ -1936,8 +2012,8 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                       key={grd}
                       type="button"
                       onClick={() => setSupervisionGradeFilter(grd)}
-                      className={`btn btn-sm ${supervisionGradeFilter === grd ? 'btn-primary' : 'btn-ghost'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 12px', borderRadius: '20px' }}
+                      className={`btn btn-sm ${supervisionGradeFilter === grd ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.85rem', padding: '7px 15px', borderRadius: '20px', fontWeight: 700 }}
                     >
                       {getGradeLabel(grd)} ({count})
                     </button>
@@ -1946,172 +2022,362 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
               </div>
             </div>
 
-            {/* Grid de Asignaturas con Calificaciones y Rendimiento */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '20px' }}>
-              {filteredSupervisionAssignments.map(asg => {
-                const group = groups.find(g => g.id === asg.groupId);
-                const subject = subjects.find(s => s.id === asg.subjectId);
-                const teacher = visibleTeachers.find(t => t.id === asg.teacherId);
-                const sectionStudents = students.filter(s => s.groupId === asg.groupId);
-                const metrics = getAssignmentMetrics(asg);
+            {/* VISTA 1: POR SECCIÓN (CON NOTAS COMPLETAS MULTI-MATERIA + MATERIAS DE LA SECCIÓN) */}
+            {supervisionViewMode === 'BY_SECTION' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {filteredSupervisionGroups.map(grp => {
+                  const grpStudents = students.filter(s => s.groupId === grp.id);
+                  const grpAssignments = assignments.filter(a => a.groupId === grp.id);
+                  const guideTch = visibleTeachers.find(t => t.id === grp.guideTeacherId);
 
-                return (
-                  <div
-                    key={asg.id}
-                    className="glass-panel hover-lift"
-                    style={{
-                      padding: '22px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '14px',
-                      border: '1px solid var(--border-subtle)',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                    onClick={() => onOpenGroupGradebook(asg)}
-                    title={`Clic para inspeccionar calificaciones de ${subject?.name || 'la materia'}`}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                          <span className="badge" style={{
-                            background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
-                            color: 'white',
-                            fontWeight: 800,
-                            fontSize: '0.85rem',
-                            padding: '5px 12px',
-                            borderRadius: '8px',
-                            whiteSpace: 'nowrap',
-                            boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
-                            display: 'inline-flex',
-                            alignItems: 'center'
-                          }}>
-                            {group?.groupName || `Sección ${group?.sectionCode || '12-1'}`}
-                          </span>
-                          {group?.specialty && (
-                            <span className="badge" style={{
-                              background: 'var(--bg-surface)',
-                              color: 'var(--text-muted)',
-                              border: '1px solid var(--border-subtle)',
-                              fontSize: '0.75rem',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              {group.specialty}
-                            </span>
-                          )}
-                        </div>
-                        <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', margin: '4px 0 0 0', lineHeight: 1.3 }}>
-                          {subject?.name}
-                        </h3>
-                      </div>
-
-                      <span className="badge" style={{
-                        background: metrics.passingRate >= 90 ? 'var(--badge-present-bg)' : metrics.passingRate >= 75 ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                        color: metrics.passingRate >= 90 ? 'var(--badge-present-text)' : metrics.passingRate >= 75 ? '#2563eb' : '#dc2626',
-                        fontWeight: 800,
-                        fontSize: '0.85rem',
-                        padding: '6px 12px',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0
-                      }}>
-                        {metrics.passingRate}% Aprobación
-                      </span>
-                    </div>
-
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '10px',
-                      background: 'var(--bg-surface)',
-                      padding: '8px 12px',
-                      borderRadius: '10px'
-                    }}>
-                      <div style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        background: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
-                        color: 'white',
+                  return (
+                    <div
+                      key={grp.id}
+                      className="glass-panel"
+                      style={{
+                        padding: '20px 22px',
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '14px',
                         display: 'flex',
+                        flexDirection: 'column',
+                        gap: '16px'
+                      }}
+                    >
+                      {/* Cabecera de Sección con botones directos a Notas Completas y Boletines */}
+                      <div style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 700,
-                        fontSize: '0.8rem',
-                        overflow: 'hidden',
-                        flexShrink: 0
+                        flexWrap: 'wrap',
+                        gap: '12px',
+                        paddingBottom: '12px',
+                        borderBottom: '1px solid var(--border-subtle)'
                       }}>
-                        {teacher?.avatarUrl ? (
-                          <img src={teacher.avatarUrl} alt={teacher.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        ) : teacher?.name ? (
-                          teacher.name.charAt(0)
-                        ) : (
-                          'D'
-                        )}
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '0.85rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {teacher?.name || 'Docente sin asignar'}
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span className="badge" style={{
+                              background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+                              color: 'white',
+                              fontWeight: 800,
+                              fontSize: '0.9rem',
+                              padding: '5px 12px',
+                              borderRadius: '8px'
+                            }}>
+                              {grp.groupName || `${unitSingular} ${grp.sectionCode}`}
+                            </span>
+                            {grp.specialty && (
+                              <span className="badge" style={{
+                                background: 'var(--bg-surface)',
+                                color: 'var(--text-muted)',
+                                border: '1px solid var(--border-subtle)',
+                                fontSize: '0.76rem'
+                              }}>
+                                {grp.specialty}
+                              </span>
+                            )}
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                              • {grpStudents.length} estudiantes • {grpAssignments.length} materias
+                              {guideTch ? ` • Guía: ${guideTch.name}` : ''}
+                            </span>
+                          </div>
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {teacher?.title || 'Docente'} {asg.isGuia ? '• Docente Guía' : ''}
+
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportGroupInitialMode('GRUPAL');
+                              setReportGroup(grp);
+                            }}
+                            className="btn btn-primary btn-sm"
+                            style={{
+                              background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                              border: 'none',
+                              fontWeight: 800,
+                              padding: '8px 14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px'
+                            }}
+                            title="Ver sábana consolidada con las notas finales de todas las materias de esta sección"
+                          >
+                            <FileSpreadsheet size={15} />
+                            <span>Notas Completas (Todas las Materias)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportGroupInitialMode('INDIVIDUAL');
+                              setReportGroup(grp);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              fontWeight: 700,
+                              padding: '8px 14px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              borderColor: 'rgba(79, 70, 229, 0.35)',
+                              color: '#4f46e5'
+                            }}
+                            title="Ver o descargar boletín individual multi-materia por estudiante"
+                          >
+                            <FileText size={15} />
+                            <span>Boletines Individuales</span>
+                          </button>
                         </div>
                       </div>
-                    </div>
 
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, 1fr)',
-                      gap: '8px',
-                      fontSize: '0.8rem'
-                    }}>
-                      <div style={{ background: 'var(--bg-main)', padding: '8px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                        <div style={{ color: 'var(--text-muted)' }}>Matrícula:</div>
-                        <div style={{ fontWeight: 700 }}>{sectionStudents.length} estudiantes</div>
-                      </div>
-                      <div style={{ background: 'var(--bg-main)', padding: '8px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                        <div style={{ color: 'var(--text-muted)' }}>Asistencia Promedio:</div>
-                        <div style={{ fontWeight: 700, color: '#16a34a' }}>{metrics.attendanceRate}%</div>
-                      </div>
+                      {/* Materias de esta Sección */}
+                      {grpAssignments.length === 0 ? (
+                        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                          Esta sección aún no tiene materias asignadas.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
+                          {grpAssignments.map(asg => {
+                            const sub = subjects.find(s => s.id === asg.subjectId);
+                            const tch = visibleTeachers.find(t => t.id === asg.teacherId);
+                            return (
+                              <div
+                                key={asg.id}
+                                onClick={() => onOpenGroupGradebook(asg)}
+                                className="hover-lift"
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: '10px',
+                                  background: 'var(--bg-surface)',
+                                  border: '1px solid var(--border-subtle)',
+                                  borderLeft: `4px solid ${sub?.color || '#4f46e5'}`,
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '10px'
+                                }}
+                                title={`Abrir registro de ${sub?.name || 'materia'}`}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontWeight: 800, fontSize: '0.88rem', color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {sub?.name || 'Materia'}
+                                  </div>
+                                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    Prof. {tch?.name || 'Sin asignar'}
+                                  </div>
+                                </div>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    background: 'rgba(79, 70, 229, 0.1)',
+                                    color: '#4f46e5',
+                                    fontWeight: 700,
+                                    fontSize: '0.74rem',
+                                    flexShrink: 0,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  Ver notas <ArrowRight size={12} />
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
+                  );
+                })}
 
+                {filteredSupervisionGroups.length === 0 && (
+                  <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                    <p style={{ margin: 0, fontSize: '0.95rem' }}>
+                      No se encontraron secciones que coincidan con la búsqueda o filtros aplicados.
+                    </p>
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenGroupGradebook(asg);
+                      type="button"
+                      onClick={() => {
+                        setSupervisionSearchQuery('');
+                        setSupervisionGradeFilter('ALL');
+                        setSupervisionSectionFilter('ALL');
                       }}
                       className="btn btn-secondary btn-sm"
-                      style={{ width: '100%', marginTop: 'auto', justifyContent: 'space-between' }}
+                      style={{ marginTop: '12px' }}
                     >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <FileSpreadsheet size={15} color="#4f46e5" />
-                        Ver Calificaciones Grupales
-                      </span>
-                      <ArrowRight size={14} />
+                      Restablecer filtros
                     </button>
                   </div>
-                );
-              })}
+                )}
+              </div>
+            ) : (
+              /* VISTA 2: POR MATERIA (TARJETAS POR ASIGNATURA) */
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '20px' }}>
+                {filteredSupervisionAssignments.map(asg => {
+                  const group = groups.find(g => g.id === asg.groupId);
+                  const subject = subjects.find(s => s.id === asg.subjectId);
+                  const teacher = visibleTeachers.find(t => t.id === asg.teacherId);
+                  const sectionStudents = students.filter(s => s.groupId === asg.groupId);
+                  const metrics = getAssignmentMetrics(asg);
 
-              {filteredSupervisionAssignments.length === 0 && (
-                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  <p style={{ margin: 0, fontSize: '0.95rem' }}>
-                    No se encontraron asignaciones que coincidan con la búsqueda o filtros aplicados.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSupervisionSearchQuery('');
-                      setSupervisionGradeFilter('ALL');
-                      setSupervisionSectionFilter('ALL');
-                    }}
-                    className="btn btn-secondary btn-sm"
-                    style={{ marginTop: '12px' }}
-                  >
-                    Restablecer filtros
-                  </button>
-                </div>
-              )}
-            </div>
+                  return (
+                    <div
+                      key={asg.id}
+                      className="glass-panel hover-lift"
+                      style={{
+                        padding: '22px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '14px',
+                        border: '1px solid var(--border-subtle)',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease'
+                      }}
+                      onClick={() => onOpenGroupGradebook(asg)}
+                      title={`Clic para inspeccionar calificaciones de ${subject?.name || 'la materia'}`}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+                        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                            <span className="badge" style={{
+                              background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+                              color: 'white',
+                              fontWeight: 800,
+                              fontSize: '0.85rem',
+                              padding: '5px 12px',
+                              borderRadius: '8px',
+                              whiteSpace: 'nowrap',
+                              boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)',
+                              display: 'inline-flex',
+                              alignItems: 'center'
+                            }}>
+                              {group?.groupName || `Sección ${group?.sectionCode || '12-1'}`}
+                            </span>
+                            {group?.specialty && (
+                              <span className="badge" style={{
+                                background: 'var(--bg-surface)',
+                                color: 'var(--text-muted)',
+                                border: '1px solid var(--border-subtle)',
+                                fontSize: '0.75rem',
+                                whiteSpace: 'nowrap'
+                              }}>
+                                {group.specialty}
+                              </span>
+                            )}
+                          </div>
+                          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', margin: '4px 0 0 0', lineHeight: 1.3 }}>
+                            {subject?.name}
+                          </h3>
+                        </div>
+
+                        <span className="badge" style={{
+                          background: metrics.passingRate >= 90 ? 'var(--badge-present-bg)' : metrics.passingRate >= 75 ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                          color: metrics.passingRate >= 90 ? 'var(--badge-present-text)' : metrics.passingRate >= 75 ? '#2563eb' : '#dc2626',
+                          fontWeight: 800,
+                          fontSize: '0.85rem',
+                          padding: '6px 12px',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
+                        }}>
+                          {metrics.passingRate}% Aprobación
+                        </span>
+                      </div>
+
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        background: 'var(--bg-surface)',
+                        padding: '8px 12px',
+                        borderRadius: '10px'
+                      }}>
+                        <div style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '50%',
+                          background: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
+                          color: 'white',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 700,
+                          fontSize: '0.8rem',
+                          overflow: 'hidden',
+                          flexShrink: 0
+                        }}>
+                          {teacher?.avatarUrl ? (
+                            <img src={teacher.avatarUrl} alt={teacher.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : teacher?.name ? (
+                            teacher.name.charAt(0)
+                          ) : (
+                            'D'
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.85rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {teacher?.name || 'Docente sin asignar'}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {teacher?.title || 'Docente'} {asg.isGuia ? '• Docente Guía' : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, 1fr)',
+                        gap: '8px',
+                        fontSize: '0.8rem'
+                      }}>
+                        <div style={{ background: 'var(--bg-main)', padding: '8px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                          <div style={{ color: 'var(--text-muted)' }}>Matrícula:</div>
+                          <div style={{ fontWeight: 700 }}>{sectionStudents.length} estudiantes</div>
+                        </div>
+                        <div style={{ background: 'var(--bg-main)', padding: '8px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                          <div style={{ color: 'var(--text-muted)' }}>Asistencia Promedio:</div>
+                          <div style={{ fontWeight: 700, color: '#16a34a' }}>{metrics.attendanceRate}%</div>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenGroupGradebook(asg);
+                        }}
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%', marginTop: 'auto', justifyContent: 'space-between' }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <FileSpreadsheet size={15} color="#4f46e5" />
+                          Ver Calificaciones Grupales
+                        </span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {filteredSupervisionAssignments.length === 0 && (
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                    <p style={{ margin: 0, fontSize: '0.95rem' }}>
+                      No se encontraron asignaciones que coincidan con la búsqueda o filtros aplicados.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSupervisionSearchQuery('');
+                        setSupervisionGradeFilter('ALL');
+                        setSupervisionSectionFilter('ALL');
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginTop: '12px' }}
+                    >
+                      Restablecer filtros
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}
@@ -2148,6 +2414,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Correo Electrónico</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Rol Asignado</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Especialidad / Cargo</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 700 }}>Aula Asignada</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700 }}>Contraseña</th>
                   <th style={{ padding: '12px 16px', fontWeight: 700, textAlign: 'right' }}>Acciones</th>
                 </tr>
@@ -2198,6 +2465,15 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                       </span>
                     </td>
                     <td style={{ padding: '12px 16px', color: 'var(--text-muted)' }}>{st.title || '—'}</td>
+                    <td style={{ padding: '12px 16px' }}>
+                      {st.defaultClassroom ? (
+                        <span className="badge" style={{ background: 'rgba(79, 70, 229, 0.12)', color: '#4f46e5', fontWeight: 700 }}>
+                          📍 {st.defaultClassroom}
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>Sin asignar</span>
+                      )}
+                    </td>
                     <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: 'var(--text-muted)' }}>
                       {st.password || '123'}
                     </td>
@@ -2227,7 +2503,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                 ))}
                 {institutionStaff.length === 0 && (
                   <tr>
-                    <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
                       No se encontró personal registrado en esta institución.
                     </td>
                   </tr>
@@ -2238,16 +2514,56 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         </div>
       )}
 
+      {/* PESTAÑA 6: ALERTAS Y COMUNICADOS A PADRES / ENCARGADOS */}
+      {activeTab === 'ALERTS' && (
+        <ParentAlertsView
+          institutionId={institutionId}
+          institutionName={institutionData?.name || institutionName}
+          institutionLogoUrl={institutionData?.logoUrl}
+          currentUser={
+            currentUser || {
+              id: 'director-fallback',
+              name: 'Dirección del Centro Educativo',
+              email: '',
+              role: 'DIRECTOR',
+              institutionId
+            }
+          }
+          teachers={visibleTeachers}
+          groups={groups}
+          subjects={subjects}
+          students={students}
+          assignments={assignments}
+          evaluationConfigs={evaluationConfigs}
+          sessions={sessions}
+          sessionDetails={sessionDetails}
+          taskGrades={taskGrades}
+          examGrades={examGrades}
+          projectGrades={projectGrades}
+          portfolioGrades={portfolioGrades}
+        />
+      )}
+
       {/* PESTAÑA 4: CREADOR DE HORARIOS */}
       {activeTab === 'SCHEDULES' && (
         <TeacherScheduleBuilder
+          institutionId={institutionId}
+          scheduleSlots={institutionData?.scheduleSlots}
+          scheduleSlotsByGrade={institutionData?.scheduleSlotsByGrade}
+          institutionLogoUrl={institutionData?.logoUrl}
+          institutionCircuit={institutionData?.circuit}
           teachers={visibleTeachers}
           groups={groups}
           subjects={subjects}
           assignments={assignments}
           schedules={schedules}
-          institutionName={institutionName}
-          onDataChanged={onDataChanged}
+          institutionName={institutionData?.name || institutionName}
+          onDataChanged={() => {
+            db.institutions.get(institutionId).then(inst => {
+              if (inst) setInstitutionData(inst);
+            });
+            if (onDataChanged) onDataChanged();
+          }}
         />
       )}
 
@@ -2261,7 +2577,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
         const filteredRegistryStudents = instStudents.filter(st => {
           const grp = instGroupMap.get(st.groupId);
           const grpYear = grp?.year || 2026;
-          
+
           // Filtro por año lectivo activo
           if (activeAcademicYear && grpYear !== activeAcademicYear) {
             return false;
@@ -2510,7 +2826,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                   value={studentRegistryGradeFilter}
                   onChange={e => setStudentRegistryGradeFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
                   className="input-field"
-                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                  style={{ width: '100%', height: '44px', padding: '10px 14px', fontSize: '0.88rem', fontWeight: 600, borderRadius: '10px' }}
                 >
                   <option value="ALL">Todos los Niveles</option>
                   {availableGrades.map(g => (
@@ -2523,7 +2839,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                   value={studentRegistrySectionFilter}
                   onChange={e => setStudentRegistrySectionFilter(e.target.value)}
                   className="input-field"
-                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                  style={{ width: '100%', height: '44px', padding: '10px 14px', fontSize: '0.88rem', fontWeight: 600, borderRadius: '10px' }}
                 >
                   <option value="ALL">Todas las Secciones</option>
                   {sortedGroupsForFilter.map(grp => (
@@ -2538,7 +2854,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                   value={studentRegistryStatusFilter}
                   onChange={e => setStudentRegistryStatusFilter(e.target.value)}
                   className="input-field"
-                  style={{ width: '100%', height: '40px', padding: '8px 12px', fontSize: '0.84rem', fontWeight: 600, borderRadius: '10px' }}
+                  style={{ width: '100%', height: '44px', padding: '10px 14px', fontSize: '0.88rem', fontWeight: 600, borderRadius: '10px' }}
                 >
                   <option value="ALL">Todos los Estados</option>
                   <option value="ACTIVE">Activos</option>
@@ -3271,17 +3587,39 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                 <select
                   required
                   value={selectedTeacherId}
-                  onChange={e => setSelectedTeacherId(e.target.value)}
+                  onChange={e => {
+                    const tid = e.target.value;
+                    setSelectedTeacherId(tid);
+                    const tch = teachers.find(t => t.id === tid);
+                    setAssignClassroom(tch?.defaultClassroom || '');
+                  }}
                   className="input-field"
                   style={{ width: '100%', padding: '10px 14px' }}
                 >
                   <option value="">-- Elige el Profesor --</option>
                   {teachers.map(t => (
                     <option key={t.id} value={t.id}>
-                      {t.name} ({t.title || 'Docente'})
+                      {t.name} ({t.title || 'Docente'}){t.defaultClassroom ? ` • ${t.defaultClassroom}` : ''}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                  4. Aula / Laboratorio para esta Materia (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. Aula 14, Laboratorio de Cómputo 2, Taller..."
+                  value={assignClassroom}
+                  onChange={e => setAssignClassroom(e.target.value)}
+                  className="input-field"
+                  style={{ width: '100%', padding: '10px 14px' }}
+                />
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
+                  Se precarga con el aula habitual del docente si tiene una asignada. Se usará automáticamente en el horario sin inventar aulas.
+                </span>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
@@ -3776,18 +4114,33 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
-                  Especialidad / Cargo
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej. Informática, Matemáticas, Orientación..."
-                  value={staffTitle}
-                  onChange={e => setStaffTitle(e.target.value)}
-                  className="input-field"
-                  style={{ width: '100%', padding: '10px 14px' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Especialidad / Cargo
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Informática, Matemáticas, Orientación..."
+                    value={staffTitle}
+                    onChange={e => setStaffTitle(e.target.value)}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Aula / Laboratorio Asignado
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Aula 14, Lab. 2, Gimnasio..."
+                    value={staffClassroom}
+                    onChange={e => setStaffClassroom(e.target.value)}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
               </div>
 
               {/* Foto de Perfil / Avatar */}
@@ -4004,17 +4357,32 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
-                  Especialidad / Cargo
-                </label>
-                <input
-                  type="text"
-                  value={editingStaffUser.title || ''}
-                  onChange={e => setEditingStaffUser({ ...editingStaffUser, title: e.target.value })}
-                  className="input-field"
-                  style={{ width: '100%', padding: '10px 14px' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Especialidad / Cargo
+                  </label>
+                  <input
+                    type="text"
+                    value={editingStaffUser.title || ''}
+                    onChange={e => setEditingStaffUser({ ...editingStaffUser, title: e.target.value })}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Aula / Laboratorio Asignado
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Aula 14, Lab. 2, Gimnasio..."
+                    value={editingStaffUser.defaultClassroom || ''}
+                    onChange={e => setEditingStaffUser({ ...editingStaffUser, defaultClassroom: e.target.value })}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
               </div>
 
               {/* Foto de Perfil / Avatar */}
@@ -4355,7 +4723,9 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
       {reportGroup && (
         <SectionReportModal
           reportGroup={reportGroup}
-          institutionName={institutionName}
+          initialMode={reportGroupInitialMode}
+          institutionName={institutionData?.name || institutionName}
+          institutionLogoUrl={institutionData?.logoUrl}
           students={students}
           subjects={subjects}
           assignments={assignments}

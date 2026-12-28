@@ -205,12 +205,20 @@ export const PDFReportModal: React.FC<PDFReportModalProps> = ({
   const selectedStudentP1 = p1Computed.find(p => p.studentId === selectedStudentId) || p1Computed[0];
   const selectedStudentP2 = p2Computed.find(p => p.studentId === selectedStudentId) || p2Computed[0];
 
-  // Estadísticas del grupo
-  const passingCount = allComputed.filter(s => s.grades.condicion === 'Aprobado').length;
-  const failingCount = allComputed.filter(s => s.grades.condicion === 'Aplazado').length;
-  const groupAverage = allComputed.length > 0
-    ? (allComputed.reduce((acc, curr) => acc + curr.grades.notaFinal, 0) / allComputed.length).toFixed(1)
-    : '0';
+  // Estadísticas del grupo (respetando modo Anual vs Periodo)
+  const passingCount = isAnnual
+    ? annualComputed.filter(a => a.finalCondition.includes('Aprobado')).length
+    : allComputed.filter(s => s.grades.condicion === 'Aprobado').length;
+  const failingCount = isAnnual
+    ? annualComputed.length - passingCount
+    : allComputed.filter(s => s.grades.condicion === 'Aplazado').length;
+  const groupAverage = isAnnual
+    ? (annualComputed.length > 0
+        ? (annualComputed.reduce((acc, curr) => acc + curr.annualAverage, 0) / annualComputed.length).toFixed(1)
+        : '0')
+    : (allComputed.length > 0
+        ? (allComputed.reduce((acc, curr) => acc + curr.grades.notaFinal, 0) / allComputed.length).toFixed(1)
+        : '0');
 
   const reportAreaRef = useRef<HTMLDivElement>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -1002,255 +1010,346 @@ export const PDFReportModal: React.FC<PDFReportModalProps> = ({
 
           {/* ========================================================
               VISTA 2: REPORTE GRUPAL (HORIZONTAL / LANDSCAPE)
+              Paginación inteligente: ≤ 20 estudiantes = 1 sola hoja;
+              > 20 estudiantes = múltiples hojas con encabezado oficial + logo en cada hoja
              ======================================================== */}
           {reportType === 'GRUPAL' && (() => {
             const hasProyectos = config.rubrics.some(r => r.key === 'proyectos' && r.percentage > 0);
             const hasPortafolio = config.rubrics.some(r => r.key === 'portafolio' && r.percentage > 0);
 
-            return (
-              <div
-                className="pdf-printable-page pdf-page"
-                style={{
-                  maxWidth: '1020px',
-                  margin: '0 auto',
-                  background: '#ffffff',
-                  padding: '28px 32px',
-                  borderRadius: '8px',
-                  boxShadow: '0 4px 15px rgba(0,0,0,0.06)',
-                  fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-                  color: '#0f172a'
-                }}
-              >
-                {/* Encabezado Oficial Grupal */}
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  borderBottom: '2px solid #0f172a',
-                  paddingBottom: '12px',
-                  marginBottom: '14px'
-                }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: '#334155', textTransform: 'uppercase' }}>
-                      MINISTERIO DE EDUCACIÓN PÚBLICA • ACTA OFICIAL DE CALIFICACIONES
-                    </div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#0f172a' }}>
-                      {institutionName.toUpperCase()}
-                    </div>
-                    <div style={{ fontSize: '1rem', fontWeight: 900, color: '#1d4ed8', letterSpacing: '0.04em' }}>
-                      {isAnnual ? 'ACTA OFICIAL CONSOLIDADO ANUAL Y CONVOCATORIAS (MEP)' : `ACTA DE CALIFICACIONES • ${periodName.toUpperCase()}`}
-                    </div>
-                  </div>
+            const paginateList = <T,>(items: T[]): { rows: T[]; startIndex: number }[] => {
+              const MAX_SINGLE_PAGE = 20;
+              const MAX_PER_INTERMEDIATE = 22;
+              const MAX_LAST_PAGE = 19;
 
-                  <div style={{ textAlign: 'right', fontSize: '0.82rem', color: '#0f172a', marginRight: '20px' }}>
-                    <div><strong>Materia:</strong> {subject.name}</div>
-                    <div><strong>Sección:</strong> Sección {group.sectionCode}</div>
-                    <div><strong>Docente:</strong> {teacherName}</div>
-                  </div>
+              if (items.length <= MAX_SINGLE_PAGE) {
+                return [{ rows: items, startIndex: 0 }];
+              }
 
-                  {/* Logo Institucional (Derecha Arriba) */}
-                  <div style={{
-                    width: '75px',
-                    height: '75px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0
-                  }}>
-                    <img
-                      src={effectiveLogoUrl || DEMO_LOGO_BASE64}
-                      alt="Logo Institucional"
-                      style={{
-                        maxHeight: '100%',
-                        maxWidth: '100%',
-                        objectFit: 'contain'
-                      }}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
-                      }}
-                    />
+              const pages: { rows: T[]; startIndex: number }[] = [];
+              let cursor = 0;
+              while (cursor < items.length) {
+                const remaining = items.length - cursor;
+                if (remaining <= MAX_LAST_PAGE) {
+                  pages.push({ rows: items.slice(cursor), startIndex: cursor });
+                  break;
+                }
+                const chunkSize =
+                  remaining <= MAX_PER_INTERMEDIATE
+                    ? Math.ceil(remaining / 2)
+                    : MAX_PER_INTERMEDIATE;
+                pages.push({ rows: items.slice(cursor, cursor + chunkSize), startIndex: cursor });
+                cursor += chunkSize;
+              }
+              return pages;
+            };
+
+            const annualPages = paginateList(annualComputed);
+            const periodPages = paginateList(allComputed);
+            const totalPages = isAnnual ? annualPages.length : periodPages.length;
+
+            const renderGrupalHeader = (pageIndex: number) => (
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                borderBottom: '2px solid #0f172a',
+                paddingBottom: '10px',
+                marginBottom: '12px'
+              }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.08em', color: '#334155', textTransform: 'uppercase' }}>
+                    MINISTERIO DE EDUCACIÓN PÚBLICA • ACTA OFICIAL DE CALIFICACIONES
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a' }}>
+                    {institutionName.toUpperCase()}
+                  </div>
+                  <div style={{ fontSize: '0.94rem', fontWeight: 900, color: '#1d4ed8', letterSpacing: '0.03em' }}>
+                    {isAnnual ? 'ACTA OFICIAL CONSOLIDADO ANUAL Y CONVOCATORIAS (MEP)' : `ACTA DE CALIFICACIONES • ${periodName.toUpperCase()}`}
                   </div>
                 </div>
 
-                {/* Tabla de Calificaciones Grupales de Estudiantes */}
-                <div style={{ overflowX: 'auto', marginBottom: '14px' }}>
-                  {isAnnual ? (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                      <thead>
-                        <tr style={{ background: '#0f172a', color: 'white' }}>
-                          <th style={{ padding: '7px 8px', width: '30px', textAlign: 'center', border: '1px solid #0f172a' }}>#</th>
-                          <th style={{ padding: '7px 10px', textAlign: 'left', border: '1px solid #0f172a' }}>Estudiante</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Cédula</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>I Periodo (50%)</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>II Periodo (50%)</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '100px', background: '#1e293b' }}>Promedio Anual</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>1° Convocatoria</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>2° Convocatoria</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '100px' }}>Condición Final</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {annualComputed.map((a, idx) => {
-                          const isPassing = a.finalCondition.includes('Aprobado');
-                          return (
-                            <tr key={a.studentId} style={{ background: idx % 2 === 0 ? 'white' : '#f8fafc', color: '#0f172a' }}>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: '#475569' }}>{idx + 1}</td>
-                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
-                                {a.student.firstLastName} {a.student.secondLastName} {a.student.firstName}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>
-                                {a.student.idNumber}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 600 }}>
-                                {a.period1Grade}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 600 }}>
-                                {a.period2Grade}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 800, color: a.annualAverage >= config.passingGrade ? '#15803d' : '#b91c1c' }}>
-                                {a.annualAverage}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {a.convocatoria1 !== undefined ? a.convocatoria1 : '-'}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {a.convocatoria2 !== undefined ? a.convocatoria2 : '-'}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 700 }}>
-                                <span style={{
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  fontSize: '0.72rem',
-                                  background: isPassing ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)',
-                                  color: isPassing ? '#15803d' : '#b91c1c'
-                                }}>
-                                  {a.finalCondition}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                      <thead>
-                        <tr style={{ background: '#0f172a', color: 'white' }}>
-                          <th style={{ padding: '7px 8px', width: '30px', textAlign: 'center', border: '1px solid #0f172a' }}>#</th>
-                          <th style={{ padding: '7px 10px', textAlign: 'left', border: '1px solid #0f172a' }}>Estudiante</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Cédula</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '110px' }}>Trabajo Cotidiano</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '75px' }}>Tareas</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Evaluaciones</th>
-                          {hasProyectos && (
-                            <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Proyecto</th>
-                          )}
-                          {hasPortafolio && (
-                            <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Portafolio</th>
-                          )}
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Asistencia</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px', background: '#1e293b' }}>Calificación Final</th>
-                          <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Condición</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {allComputed.map((item, idx) => {
-                          const isPassing = item.grades.condicion === 'Aprobado';
-                          return (
-                            <tr key={item.student.id} style={{ background: idx % 2 === 0 ? 'white' : '#f8fafc', color: '#0f172a' }}>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: '#475569' }}>{idx + 1}</td>
-                              <td style={{ padding: '5px 8px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
-                                {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>
-                                {item.student.idNumber}
-                              </td>
-                              <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {item.grades.cotidianoPts}%
-                              </td>
-                              <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {item.grades.tareasPts}%
-                              </td>
-                              <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {item.grades.evaluacionesPts}%
-                              </td>
-                              {hasProyectos && (
-                                <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                  {item.grades.proyectosPts}%
-                                </td>
-                              )}
-                              {hasPortafolio && (
-                                <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                  {item.grades.portafolioPts}%
-                                </td>
-                              )}
-                              <td style={{ padding: '5px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
-                                {item.grades.asistenciaPts}%
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 800, color: isPassing ? '#15803d' : '#b91c1c' }}>
-                                {item.grades.notaFinal}
-                              </td>
-                              <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 700 }}>
-                                <span style={{
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  fontSize: '0.72rem',
-                                  background: isPassing ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)',
-                                  color: isPassing ? '#15803d' : '#b91c1c'
-                                }}>
-                                  {item.grades.condicion}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                <div style={{ textAlign: 'right', fontSize: '0.8rem', color: '#0f172a', marginRight: '16px' }}>
+                  <div><strong>Materia:</strong> {subject.name}</div>
+                  <div><strong>Sección:</strong> Sección {group.sectionCode}</div>
+                  <div><strong>Docente:</strong> {teacherName}</div>
+                  {totalPages > 1 && (
+                    <div style={{ fontWeight: 800, color: '#1d4ed8', marginTop: '2px' }}>
+                      Página {pageIndex + 1} de {totalPages}
+                    </div>
                   )}
                 </div>
 
-                {/* Resumen Estadístico y Firmas Oficiales */}
+                {/* Logo Institucional (Derecha Arriba) */}
                 <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1.2fr 2fr',
-                  gap: '20px',
-                  alignItems: 'end',
-                  marginTop: '16px',
-                  fontSize: '0.8rem',
-                  color: '#0f172a'
+                  width: '66px',
+                  height: '66px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
                 }}>
-                  {/* Cuadro Estadístico */}
-                  <div style={{
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '6px',
-                    padding: '10px 14px',
-                    background: '#f8fafc'
-                  }}>
-                    <div style={{ fontWeight: 800, marginBottom: '6px', fontSize: '0.82rem', color: '#0f172a' }}>
-                      Resumen del Grupo:
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                      <div>Total Alumnos: <strong>{students.length}</strong></div>
-                      <div>Promedio: <strong>{groupAverage}</strong></div>
-                      <div style={{ color: '#15803d' }}>Aprobados: <strong>{passingCount}</strong></div>
-                      <div style={{ color: '#b91c1c' }}>Aplazados: <strong>{failingCount}</strong></div>
-                    </div>
-                  </div>
+                  <img
+                    src={effectiveLogoUrl || DEMO_LOGO_BASE64}
+                    alt="Logo Institucional"
+                    style={{
+                      maxHeight: '100%',
+                      maxWidth: '100%',
+                      objectFit: 'contain'
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
+                    }}
+                  />
+                </div>
+              </div>
+            );
 
-                  {/* Firmas */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', textAlign: 'center' }}>
-                    <div>
-                      <div style={{ borderBottom: '1px solid #0f172a', marginBottom: '6px', height: '30px' }}></div>
-                      <div style={{ fontWeight: 700, color: '#0f172a' }}>{teacherName}</div>
-                      <div style={{ color: '#475569', fontSize: '0.72rem' }}>Docente a Cargo</div>
-                    </div>
-                    <div>
-                      <div style={{ borderBottom: '1px solid #0f172a', marginBottom: '6px', height: '30px' }}></div>
-                      <div style={{ fontWeight: 700, color: '#0f172a' }}>Dirección del Centro Educativo</div>
-                      <div style={{ color: '#475569', fontSize: '0.72rem' }}>Firma y Sello Oficial</div>
-                    </div>
+            const renderGrupalFooter = () => (
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: '1.2fr 2fr',
+                gap: '20px',
+                alignItems: 'end',
+                marginTop: '14px',
+                fontSize: '0.78rem',
+                color: '#0f172a'
+              }}>
+                {/* Cuadro Estadístico */}
+                <div style={{
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '8px 12px',
+                  background: '#f8fafc'
+                }}>
+                  <div style={{ fontWeight: 800, marginBottom: '4px', fontSize: '0.8rem', color: '#0f172a' }}>
+                    Resumen del Grupo:
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
+                    <div>Total Alumnos: <strong>{students.length}</strong></div>
+                    <div>Promedio: <strong>{groupAverage}</strong></div>
+                    <div style={{ color: '#15803d' }}>Aprobados: <strong>{passingCount}</strong></div>
+                    <div style={{ color: '#b91c1c' }}>Aplazados: <strong>{failingCount}</strong></div>
                   </div>
                 </div>
+
+                {/* Firmas */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', textAlign: 'center' }}>
+                  <div>
+                    <div style={{ borderBottom: '1px solid #0f172a', marginBottom: '5px', height: '26px' }}></div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>{teacherName}</div>
+                    <div style={{ color: '#475569', fontSize: '0.7rem' }}>Docente a Cargo</div>
+                  </div>
+                  <div>
+                    <div style={{ borderBottom: '1px solid #0f172a', marginBottom: '5px', height: '26px' }}></div>
+                    <div style={{ fontWeight: 700, color: '#0f172a' }}>Dirección del Centro Educativo</div>
+                    <div style={{ color: '#475569', fontSize: '0.7rem' }}>Firma y Sello Oficial</div>
+                  </div>
+                </div>
+              </div>
+            );
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                {isAnnual
+                  ? annualPages.map((page, pageIdx) => {
+                      const isLastPage = pageIdx === annualPages.length - 1;
+                      return (
+                        <div
+                          key={`annual-page-${pageIdx}`}
+                          className="pdf-printable-page pdf-page"
+                          style={{
+                            maxWidth: '1020px',
+                            width: '100%',
+                            margin: '0 auto',
+                            background: '#ffffff',
+                            padding: '20px 26px',
+                            borderRadius: '8px',
+                            boxShadow: '0 4px 15px rgba(0,0,0,0.06)',
+                            fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+                            color: '#0f172a'
+                          }}
+                        >
+                          {renderGrupalHeader(pageIdx)}
+
+                          <div style={{ overflowX: 'auto', marginBottom: '10px' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                              <thead>
+                                <tr style={{ background: '#0f172a', color: 'white' }}>
+                                  <th style={{ padding: '6px 8px', width: '30px', textAlign: 'center', border: '1px solid #0f172a' }}>#</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'left', border: '1px solid #0f172a' }}>Estudiante</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Cédula</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>I Periodo (50%)</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>II Periodo (50%)</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '100px', background: '#1e293b', color: '#ffffff' }}>Promedio Anual</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>1° Convocatoria</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '90px' }}>2° Convocatoria</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '100px' }}>Condición Final</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {page.rows.map((a, idx) => {
+                                  const globalIdx = page.startIndex + idx;
+                                  const isPassing = a.finalCondition.includes('Aprobado');
+                                  return (
+                                    <tr key={a.studentId} style={{ background: globalIdx % 2 === 0 ? 'white' : '#f8fafc', color: '#0f172a' }}>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: '#475569' }}>{globalIdx + 1}</td>
+                                      <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
+                                        {a.student.firstLastName} {a.student.secondLastName} {a.student.firstName}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>
+                                        {a.student.idNumber}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 600 }}>
+                                        {a.period1Grade}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 600 }}>
+                                        {a.period2Grade}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 800, color: a.annualAverage >= config.passingGrade ? '#15803d' : '#b91c1c' }}>
+                                        {a.annualAverage}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {a.convocatoria1 !== undefined ? a.convocatoria1 : '-'}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {a.convocatoria2 !== undefined ? a.convocatoria2 : '-'}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 700 }}>
+                                        <span style={{
+                                          padding: '2px 6px',
+                                          borderRadius: '4px',
+                                          fontSize: '0.7rem',
+                                          background: isPassing ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)',
+                                          color: isPassing ? '#15803d' : '#b91c1c'
+                                        }}>
+                                          {a.finalCondition}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {isLastPage ? (
+                            renderGrupalFooter()
+                          ) : (
+                            <div style={{ textAlign: 'right', fontSize: '0.74rem', color: '#475569', fontStyle: 'italic', marginTop: '8px' }}>
+                              Continúa en la página {pageIdx + 2} de {totalPages}...
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  : periodPages.map((page, pageIdx) => {
+                      const isLastPage = pageIdx === periodPages.length - 1;
+                      return (
+                        <div
+                          key={`period-page-${pageIdx}`}
+                          className="pdf-printable-page pdf-page"
+                          style={{
+                            maxWidth: '1020px',
+                            width: '100%',
+                            margin: '0 auto',
+                            background: '#ffffff',
+                            padding: '20px 26px',
+                            borderRadius: '8px',
+                            boxShadow: '0 4px 15px rgba(0,0,0,0.06)',
+                            fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+                            color: '#0f172a'
+                          }}
+                        >
+                          {renderGrupalHeader(pageIdx)}
+
+                          <div style={{ overflowX: 'auto', marginBottom: '10px' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                              <thead>
+                                <tr style={{ background: '#0f172a', color: 'white' }}>
+                                  <th style={{ padding: '6px 8px', width: '30px', textAlign: 'center', border: '1px solid #0f172a' }}>#</th>
+                                  <th style={{ padding: '6px 10px', textAlign: 'left', border: '1px solid #0f172a' }}>Estudiante</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Cédula</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '110px' }}>Trabajo Cotidiano</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '75px' }}>Tareas</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Evaluaciones</th>
+                                  {hasProyectos && (
+                                    <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Proyecto</th>
+                                  )}
+                                  {hasPortafolio && (
+                                    <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Portafolio</th>
+                                  )}
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '85px' }}>Asistencia</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px', background: '#1e293b', color: '#ffffff' }}>Calificación Final</th>
+                                  <th style={{ padding: '6px 8px', textAlign: 'center', border: '1px solid #0f172a', width: '95px' }}>Condición</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {page.rows.map((item, idx) => {
+                                  const globalIdx = page.startIndex + idx;
+                                  const isPassing = item.grades.condicion === 'Aprobado';
+                                  return (
+                                    <tr key={item.student.id} style={{ background: globalIdx % 2 === 0 ? 'white' : '#f8fafc', color: '#0f172a' }}>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: '#475569' }}>{globalIdx + 1}</td>
+                                      <td style={{ padding: '4px 8px', border: '1px solid #cbd5e1', fontWeight: 600 }}>
+                                        {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>
+                                        {item.student.idNumber}
+                                      </td>
+                                      <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {item.grades.cotidianoPts}%
+                                      </td>
+                                      <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {item.grades.tareasPts}%
+                                      </td>
+                                      <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {item.grades.evaluacionesPts}%
+                                      </td>
+                                      {hasProyectos && (
+                                        <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                          {item.grades.proyectosPts}%
+                                        </td>
+                                      )}
+                                      {hasPortafolio && (
+                                        <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                          {item.grades.portafolioPts}%
+                                        </td>
+                                      )}
+                                      <td style={{ padding: '4px 6px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                        {item.grades.asistenciaPts}%
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 800, color: isPassing ? '#15803d' : '#b91c1c' }}>
+                                        {item.grades.notaFinal}
+                                      </td>
+                                      <td style={{ padding: '4px 8px', textAlign: 'center', border: '1px solid #cbd5e1', fontWeight: 700 }}>
+                                        <span style={{
+                                          padding: '2px 6px',
+                                          borderRadius: '4px',
+                                          fontSize: '0.7rem',
+                                          background: isPassing ? 'rgba(22, 163, 74, 0.12)' : 'rgba(220, 38, 38, 0.12)',
+                                          color: isPassing ? '#15803d' : '#b91c1c'
+                                        }}>
+                                          {item.grades.condicion}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {isLastPage ? (
+                            renderGrupalFooter()
+                          ) : (
+                            <div style={{ textAlign: 'right', fontSize: '0.74rem', color: '#475569', fontStyle: 'italic', marginTop: '8px' }}>
+                              Continúa en la página {pageIdx + 2} de {totalPages}...
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
               </div>
             );
           })()}

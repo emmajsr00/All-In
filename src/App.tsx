@@ -23,6 +23,7 @@ import { DirectorView } from './components/DirectorView';
 import { GroupWorkspaceView } from './components/GroupWorkspaceView';
 import { RubricsConfigModal } from './components/RubricsConfigModal';
 import { ScheduleModal } from './components/ScheduleModal';
+import { groupDaySchedulesIntoBlocks, findCurrentActiveBlock } from './utils/scheduleGrouping';
 import { LoginView } from './components/LoginView';
 import { DeveloperView } from './components/DeveloperView';
 import { TeacherInstitutionHub } from './components/TeacherInstitutionHub';
@@ -53,11 +54,11 @@ export const App: React.FC = () => {
   });
   const [teacherActiveTab, setTeacherActiveTab] = useState<TeacherTab>(() => {
     const saved = localStorage.getItem('allin_nav_teacher_tab') as TeacherTab | null;
-    return saved && ['overview', 'sections', 'schedule', 'independent'].includes(saved) ? saved : 'overview';
+    return saved && ['overview', 'sections', 'schedule', 'alerts', 'independent'].includes(saved) ? saved : 'overview';
   });
   const [directorActiveTab, setDirectorActiveTab] = useState<DirectorTab>(() => {
     const saved = localStorage.getItem('allin_nav_director_tab') as DirectorTab | null;
-    return saved && ['ACADEMIC', 'SUPERVISION', 'STAFF', 'SCHEDULES', 'STUDENTS_REGISTRY'].includes(saved) ? saved : 'ACADEMIC';
+    return saved && ['ACADEMIC', 'SUPERVISION', 'STAFF', 'SCHEDULES', 'STUDENTS_REGISTRY', 'ALERTS'].includes(saved) ? saved : 'ACADEMIC';
   });
   const [developerActiveTab, setDeveloperActiveTab] = useState<DeveloperTab>(() => {
     const saved = localStorage.getItem('allin_nav_dev_tab') as DeveloperTab | null;
@@ -89,6 +90,13 @@ export const App: React.FC = () => {
 
   // Navigation state: which assignment is currently open (null = dashboard)
   const [selectedAssignment, setSelectedAssignment] = useState<TeacherAssignment | null>(null);
+  const [suggestedLessonsCount, setSuggestedLessonsCount] = useState<number | undefined>(undefined);
+  const [liveClockTick, setLiveClockTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setLiveClockTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Modal states
   const [rubricsConfigAssignment, setRubricsConfigAssignment] = useState<TeacherAssignment | null>(null);
@@ -97,6 +105,8 @@ export const App: React.FC = () => {
   // Initialize DB and load data
   const loadAppData = async () => {
     await seedDatabaseIfEmpty();
+    const persistedUserId = localStorage.getItem('allin_auth_user_id');
+    setCurrentUserId(persistedUserId);
     const [u, inst, grps, subs, asgs, stds, configs, schs, inds, sess, dtl, tg, eg, pg, port] = await Promise.all([
       db.users.toArray(),
       db.institutions.toArray(),
@@ -187,8 +197,9 @@ export const App: React.FC = () => {
     localStorage.setItem('allin_sidebar_collapsed', String(isSidebarCollapsed));
   }, [isSidebarCollapsed]);
 
-  const handleSelectAssignment = (asg: TeacherAssignment | null) => {
+  const handleSelectAssignment = (asg: TeacherAssignment | null, lessonsCount?: number) => {
     setSelectedAssignment(asg);
+    setSuggestedLessonsCount(lessonsCount);
     if (asg) {
       localStorage.setItem('allin_nav_assignment_id', asg.id);
     } else {
@@ -372,6 +383,11 @@ export const App: React.FC = () => {
     u => u.institutionId === currentInstitution?.id && u.role !== 'DEVELOPER' && u.role !== 'SUPERADMIN'
   ).length;
   const activeMembershipsCount = allUsers.filter(u => u.membershipStatus === 'ACTIVE' || !u.membershipStatus).length;
+  const teacherActiveSectionsCount = institutionGroups.filter(
+    g =>
+      g.guideTeacherId === currentUser.id ||
+      institutionAssignments.some(a => a.teacherId === currentUser.id && a.groupId === g.id)
+  ).length;
   const hasAnySidebar = !selectedAssignment && (currentUser.role === 'TEACHER' || isDeveloperViewActive || isDirectorViewActive);
 
   return (
@@ -396,8 +412,12 @@ export const App: React.FC = () => {
           }}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-          isIndependent={currentInstitution.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01'}
-          sectionsCount={institutionGroups.length}
+          isIndependent={
+            currentInstitution.type === 'INDEPENDENT' ||
+            currentUser.institutionId === 'inst-indep-01' ||
+            currentInstitution.ownerTeacherId === currentUser.id
+          }
+          sectionsCount={teacherActiveSectionsCount}
           onLogout={handleLogout}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
@@ -478,10 +498,10 @@ export const App: React.FC = () => {
         {/* Main Content Area */}
         <main style={{
           flex: 1,
-          maxWidth: selectedAssignment ? '100%' : '1440px',
+          maxWidth: '100%',
           width: '100%',
           margin: '0 auto',
-          padding: selectedAssignment ? '14px 16px 60px' : '28px 32px 60px'
+          padding: selectedAssignment ? '14px 16px 60px' : '24px 28px 60px'
         }}>
           {/* VISTA 1: Panel Desarrollador (Master) */}
           {isDeveloperViewActive ? (
@@ -498,31 +518,86 @@ export const App: React.FC = () => {
               }}
               onDataChanged={loadAppData}
             />
-          ) : selectedAssignment && activeGroup && activeSubject && activeConfig ? (
-            /* VISTA 2: Calificaciones Grupales / Workspace del Grupo */
-            <GroupWorkspaceView
-              institutionName={currentInstitution?.name || 'ALL-IN'}
-              userRole={currentUser.role}
-              assignment={selectedAssignment}
-              group={activeGroup}
-              subject={activeSubject}
-              teacherName={effectiveTeacherName}
-              students={students.filter(s => s.groupId === selectedAssignment.groupId)}
-              config={activeConfig}
-              indicators={indicators.filter(i => i.assignmentId === selectedAssignment.id)}
-              sessions={sessions.filter(s => s.assignmentId === selectedAssignment.id)}
-              sessionDetails={sessionDetails}
-              taskGrades={taskGrades.filter(t => t.assignmentId === selectedAssignment.id)}
-              examGrades={examGrades.filter(e => e.assignmentId === selectedAssignment.id)}
-              projectGrades={projectGrades.filter(p => p.assignmentId === selectedAssignment.id)}
-              portfolioGrades={portfolioGrades.filter(p => p.assignmentId === selectedAssignment.id)}
-              onBackToDashboard={() => handleSelectAssignment(null)}
-              onOpenRubricsConfig={() => setRubricsConfigAssignment(selectedAssignment)}
-              onDataChanged={loadAppData}
-            />
-          ) : isDirectorViewActive ? (
+          ) : selectedAssignment && activeGroup && activeSubject && activeConfig ? (() => {
+            // Detectar si según el horario actual del docente le corresponde evaluar otra clase en este preciso momento
+            const nowDate = new Date(liveClockTick);
+            const curDay = nowDate.getDay();
+            const curHHMM = `${String(nowDate.getHours()).padStart(2, '0')}:${String(nowDate.getMinutes()).padStart(2, '0')}`;
+            const teacherTodaySlots = schedules.filter(
+              s => s.teacherId === currentUser.id && s.dayOfWeek === curDay
+            );
+            const todayBlocks = groupDaySchedulesIntoBlocks(teacherTodaySlots);
+            const activeBlockNow = findCurrentActiveBlock(todayBlocks, curHHMM);
+
+            let liveScheduledClass: {
+              assignment: TeacherAssignment;
+              group: Group;
+              subject: Subject;
+              startTime: string;
+              endTime: string;
+              lessonsCount: number;
+              classroom?: string;
+            } | null = null;
+
+            if (activeBlockNow) {
+              const matchedAsg = assignments.find(
+                a =>
+                  a.teacherId === currentUser.id &&
+                  a.groupId === activeBlockNow.groupId &&
+                  a.subjectId === activeBlockNow.subjectId
+              );
+              const matchedGrp = groups.find(g => g.id === activeBlockNow.groupId);
+              const matchedSub = subjects.find(s => s.id === activeBlockNow.subjectId);
+              if (matchedAsg && matchedGrp && matchedSub) {
+                liveScheduledClass = {
+                  assignment: matchedAsg,
+                  group: matchedGrp,
+                  subject: matchedSub,
+                  startTime: activeBlockNow.startTime,
+                  endTime: activeBlockNow.endTime,
+                  lessonsCount: activeBlockNow.lessonsCount,
+                  classroom: activeBlockNow.classroom
+                };
+              }
+            }
+
+            // Si no se pasó explícitamente suggestedLessonsCount, intentar detectar cuántas lecciones tiene esta materia hoy
+            const autoTodayBlockForSelected = todayBlocks.find(
+              b => b.groupId === selectedAssignment.groupId && b.subjectId === selectedAssignment.subjectId
+            );
+            const effectiveSuggestedLessons =
+              suggestedLessonsCount ?? autoTodayBlockForSelected?.lessonsCount;
+
+            return (
+              /* VISTA 2: Calificaciones Grupales / Workspace del Grupo */
+              <GroupWorkspaceView
+                institutionName={currentInstitution?.name || 'ALL-IN'}
+                userRole={currentUser.role}
+                assignment={selectedAssignment}
+                group={activeGroup}
+                subject={activeSubject}
+                teacherName={effectiveTeacherName}
+                students={students.filter(s => s.groupId === selectedAssignment.groupId)}
+                config={activeConfig}
+                indicators={indicators.filter(i => i.assignmentId === selectedAssignment.id)}
+                sessions={sessions.filter(s => s.assignmentId === selectedAssignment.id)}
+                sessionDetails={sessionDetails}
+                taskGrades={taskGrades.filter(t => t.assignmentId === selectedAssignment.id)}
+                examGrades={examGrades.filter(e => e.assignmentId === selectedAssignment.id)}
+                projectGrades={projectGrades.filter(p => p.assignmentId === selectedAssignment.id)}
+                portfolioGrades={portfolioGrades.filter(p => p.assignmentId === selectedAssignment.id)}
+                liveScheduledClass={liveScheduledClass}
+                suggestedLessonsCount={effectiveSuggestedLessons}
+                onSwitchToAssignment={(asg, lecCount) => handleSelectAssignment(asg, lecCount)}
+                onBackToDashboard={() => handleSelectAssignment(null)}
+                onOpenRubricsConfig={() => setRubricsConfigAssignment(selectedAssignment)}
+                onDataChanged={loadAppData}
+              />
+            );
+          })() : isDirectorViewActive ? (
             /* VISTA 3: Supervisión Directiva e Institucional */
             <DirectorView
+              currentUser={currentUser}
               institutionId={currentInstitution.id}
               institutionName={currentInstitution.name}
               institutionType={currentInstitution.type}
@@ -552,12 +627,36 @@ export const App: React.FC = () => {
               currentUser={currentUser}
               currentInstitution={currentInstitution}
               allInstitutions={allInstitutions}
-              groups={currentInstitution?.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01' ? groups : institutionGroups}
-              subjects={currentInstitution?.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01' ? subjects : institutionSubjects}
-              assignments={currentInstitution?.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01' ? assignments : institutionAssignments}
+              groups={
+                currentInstitution?.type === 'INDEPENDENT' ||
+                  currentUser.institutionId === 'inst-indep-01' ||
+                  currentInstitution?.ownerTeacherId === currentUser.id
+                  ? groups
+                  : institutionGroups
+              }
+              subjects={
+                currentInstitution?.type === 'INDEPENDENT' ||
+                  currentUser.institutionId === 'inst-indep-01' ||
+                  currentInstitution?.ownerTeacherId === currentUser.id
+                  ? subjects
+                  : institutionSubjects
+              }
+              assignments={
+                currentInstitution?.type === 'INDEPENDENT' ||
+                  currentUser.institutionId === 'inst-indep-01' ||
+                  currentInstitution?.ownerTeacherId === currentUser.id
+                  ? assignments
+                  : institutionAssignments
+              }
               students={students}
               evaluationConfigs={evaluationConfigs}
               schedules={schedules}
+              sessions={sessions}
+              sessionDetails={sessionDetails}
+              taskGrades={taskGrades}
+              examGrades={examGrades}
+              projectGrades={projectGrades}
+              portfolioGrades={portfolioGrades}
               activeTab={teacherActiveTab}
               onSelectTab={(tab) => {
                 setTeacherActiveTab(tab);
@@ -565,7 +664,7 @@ export const App: React.FC = () => {
                   setIsScheduleOpen(true);
                 }
               }}
-              onSelectAssignment={(asg) => handleSelectAssignment(asg)}
+              onSelectAssignment={(asg, lessonsCount) => handleSelectAssignment(asg, lessonsCount)}
               onOpenRubricsConfig={(asg) => setRubricsConfigAssignment(asg)}
               onOpenSchedule={() => setIsScheduleOpen(true)}
               onSwitchInstitution={(id) => {
@@ -620,20 +719,26 @@ export const App: React.FC = () => {
       {/* Weekly Schedule Modal */}
       {isScheduleOpen && (
         <ScheduleModal
+          institution={currentInstitution}
+          isIndependent={
+            currentInstitution.type === 'INDEPENDENT' ||
+            currentInstitution.ownerTeacherId === currentUser.id
+          }
           schedules={schedules}
           groups={institutionGroups}
           subjects={institutionSubjects}
           assignments={institutionAssignments.filter(a => a.teacherId === currentUser.id)}
           teacherId={currentUser.id}
           onClose={() => setIsScheduleOpen(false)}
-          onStartEvaluatingClass={(asgId) => {
+          onStartEvaluatingClass={(asgId, lessonsCount) => {
             const found = assignments.find(a => a.id === asgId);
-            if (found) handleSelectAssignment(found);
+            if (found) handleSelectAssignment(found, lessonsCount);
           }}
           onRefreshSchedules={async () => {
             const schs = await db.schedules.toArray();
             setSchedules(schs);
           }}
+          onDataChanged={loadAppData}
         />
       )}
     </div>

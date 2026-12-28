@@ -1,20 +1,16 @@
 import React, { useState } from 'react';
 import {
-  GraduationCap,
   Lock,
   Mail,
   Eye,
   EyeOff,
   LogIn,
   AlertCircle,
-  ShieldCheck,
-  Building2,
-  UserCheck,
-  Sparkles,
   Sun,
   Moon
 } from 'lucide-react';
 import type { User } from '../types';
+import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
 
 interface LoginViewProps {
   allUsers: User[];
@@ -73,16 +69,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }, 200);
   };
 
-  const handleQuickLogin = (quickEmail: string, quickPass: string) => {
-    setEmail(quickEmail);
-    setPassword(quickPass);
-    setError(null);
-    const user = allUsers.find(u => u.email.trim().toLowerCase() === quickEmail.toLowerCase());
-    if (user) {
-      onLogin(user);
-    }
-  };
-
   return (
     <div style={{
       minHeight: '100vh',
@@ -91,8 +77,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
       justifyContent: 'center',
       padding: '20px',
       position: 'relative',
+      overflow: 'hidden',
       background: 'var(--bg-main)'
     }}>
+      {/* Fondo Estudiantil Animado */}
+      <StudentAnimatedBackdrop variant="fullscreen" />
+
       {/* Botón Flotante para cambiar Tema */}
       <button
         onClick={onToggleTheme}
@@ -106,7 +96,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
           borderRadius: '12px',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center'
+          justifyContent: 'center',
+          zIndex: 2
         }}
         title={isDarkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
       >
@@ -121,38 +112,38 @@ export const LoginView: React.FC<LoginViewProps> = ({
         borderRadius: '24px',
         boxShadow: '0 20px 40px -15px rgba(0,0,0,0.25)',
         border: '1px solid var(--border-subtle)',
-        background: 'var(--bg-card)'
+        background: 'var(--bg-card)',
+        position: 'relative',
+        zIndex: 1
       }}>
         {/* Logo y Encabezado */}
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
+        <div style={{ textAlign: 'center', marginBottom: '26px' }}>
           <div style={{
-            width: '60px',
-            height: '60px',
+            display: 'inline-block',
             borderRadius: '18px',
-            background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'white',
-            boxShadow: '0 8px 20px rgba(79, 70, 229, 0.4)',
-            marginBottom: '16px'
+            overflow: 'hidden',
+            boxShadow: '0 10px 26px rgba(15, 23, 42, 0.35)',
+            border: '2px solid rgba(99, 102, 241, 0.35)',
+            background: '#2b3441',
+            marginBottom: '14px',
+            maxWidth: '220px'
           }}>
-            <GraduationCap size={34} />
+            <img
+              src="/logo.png"
+              alt="ALL-IN Logo"
+              style={{
+                display: 'block',
+                width: '215px',
+                height: 'auto',
+                objectFit: 'contain'
+              }}
+            />
           </div>
-
-          <h1 style={{
-            margin: '0 0 6px 0',
-            fontSize: '1.85rem',
-            fontWeight: 900,
-            letterSpacing: '-0.02em',
-            color: 'var(--text-main)'
-          }}>
-            ALL<span style={{ color: '#4f46e5' }}>-IN</span>
-          </h1>
 
           <p style={{
             margin: 0,
-            fontSize: '0.85rem',
+            fontSize: '0.88rem',
+            fontWeight: 600,
             color: 'var(--text-muted)'
           }}>
             Sistema Integral de Evaluación y Registro Docente
@@ -315,150 +306,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
         </form>
 
-        {/* Separador de Accesos Rápidos */}
-        <div style={{
-          margin: '24px 0 16px 0',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px'
-        }}>
-          <div style={{ flex: 1, height: '1px', background: 'var(--border-subtle)' }}></div>
-          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Accesos Rápidos Demo
-          </span>
-          <div style={{ flex: 1, height: '1px', background: 'var(--border-subtle)' }}></div>
-        </div>
-
-        {/* Botones de Acceso Rápido por Rol */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {/* Acceso Desarrollador */}
-          <button
-            type="button"
-            onClick={() => handleQuickLogin('admin@allin.com', 'admin')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: '1px solid rgba(124, 58, 237, 0.3)',
-              background: 'rgba(124, 58, 237, 0.08)',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              fontSize: '0.8rem',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Sparkles size={16} color="#7c3aed" />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 800 }}>Desarrollador (Tú)</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>admin@allin.com • Acceso global</div>
-              </div>
-            </div>
-            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#7c3aed' }}>Entrar →</span>
-          </button>
-
-          {/* Acceso Director */}
-          <button
-            type="button"
-            onClick={() => handleQuickLogin('director.ctppoas@mep.go.cr', '123')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: '1px solid rgba(79, 70, 229, 0.25)',
-              background: 'rgba(79, 70, 229, 0.06)',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              fontSize: '0.8rem',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Building2 size={16} color="#4f46e5" />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 800 }}>Director Institucional</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Lic. Carlos Méndez • CTP Poás</div>
-              </div>
-            </div>
-            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#4f46e5' }}>Entrar →</span>
-          </button>
-
-          {/* Acceso Docente Institucional */}
-          <button
-            type="button"
-            onClick={() => handleQuickLogin('hrodriguez@mep.go.cr', '123')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: '1px solid rgba(16, 185, 129, 0.25)',
-              background: 'rgba(16, 185, 129, 0.06)',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              fontSize: '0.8rem',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <UserCheck size={16} color="#059669" />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 800 }}>Docente Institucional</div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Hellen Rodríguez • CTP Poás</div>
-              </div>
-            </div>
-            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#059669' }}>Entrar →</span>
-          </button>
-
-          {/* Acceso Docente Independiente (Sin institución) */}
-          <button
-            type="button"
-            onClick={() => handleQuickLogin('marcos.tutor@gmail.com', '123')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: '1px solid rgba(14, 165, 233, 0.3)',
-              background: 'rgba(14, 165, 233, 0.08)',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              fontSize: '0.8rem',
-              transition: 'all 0.15s ease'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <GraduationCap size={16} color="#0284c7" />
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>Docente Independiente</span>
-                  <span style={{ fontSize: '0.68rem', background: '#0284c7', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                    Sin Institución
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Marcos Varela • Tutoría y Clases Particulares</div>
-              </div>
-            </div>
-            <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#0284c7' }}>Entrar →</span>
-          </button>
-        </div>
-
         {/* Nota informativa */}
         <div style={{
-          marginTop: '20px',
+          marginTop: '24px',
           paddingTop: '16px',
           borderTop: '1px solid var(--border-subtle)',
           textAlign: 'center',
-          fontSize: '0.72rem',
+          fontSize: '0.74rem',
           color: 'var(--text-muted)'
         }}>
-          <span>🔒 Todos los datos y credenciales se almacenan localmente en su equipo de forma segura (Offline-First).</span>
+          <span>🔒 Acceso seguro • ALL-IN Plataforma de Gestión Educativa</span>
         </div>
       </div>
     </div>

@@ -77,7 +77,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [profileIdNumber, setProfileIdNumber] = React.useState(currentUser.idNumber || '');
   const [profilePhone, setProfilePhone] = React.useState(currentUser.phone || '');
   const [profileTitle, setProfileTitle] = React.useState(currentUser.title || '');
-  
+
   // Contacto de Emergencia
   const [profileEmergencyName, setProfileEmergencyName] = React.useState(currentUser.emergencyContactName || '');
   const [profileEmergencyPhone, setProfileEmergencyPhone] = React.useState(currentUser.emergencyContactPhone || '');
@@ -408,11 +408,11 @@ export const Header: React.FC<HeaderProps> = ({
       backdropFilter: 'blur(16px)',
       backgroundColor: isDarkMode ? 'rgba(11, 15, 25, 0.88)' : 'rgba(255, 255, 255, 0.92)',
       borderBottom: `1px solid ${isDarkMode ? '#1f293d' : '#e2e8f0'}`,
-      padding: '10px 24px'
+      padding: '10px 24px',
+      width: '100%'
     }}>
       <div style={{
-        maxWidth: '1440px',
-        margin: '0 auto',
+        width: '100%',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -441,42 +441,44 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Brand & Institution Info */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }} onClick={onNavigateHome}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'white',
-            boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)'
-          }}>
-            <GraduationCap size={24} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>
-                ALL<span style={{ color: '#4f46e5' }}>-IN</span>
-              </span>
-              <span className="badge" style={{
-                background: instBadge.bg,
-                color: instBadge.color,
-                border: `1px solid ${instBadge.border}`,
-                fontWeight: 700
-              }}>
-                <Building2 size={12} />
-                {instBadge.label}
-              </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={onNavigateHome}>
+            <div style={{
+              width: '58px',
+              height: '38px',
+              borderRadius: '10px',
+              background: '#2b3441',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              border: '1px solid rgba(99, 102, 241, 0.35)',
+              boxShadow: '0 4px 10px rgba(15, 23, 42, 0.2)',
+              flexShrink: 0
+            }}>
+              <img src="/logo.png" alt="ALL-IN" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
-            <div style={{ fontSize: '0.8rem', color: isDarkMode ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>{currentInstitution?.name || 'Sistema Global'}</span>
-              {currentInstitution?.circuit && <span>• Circuito {currentInstitution.circuit}</span>}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>
+                  ALL<span style={{ color: '#4f46e5' }}>-IN</span>
+                </span>
+                <span className="badge" style={{
+                  background: instBadge.bg,
+                  color: instBadge.color,
+                  border: `1px solid ${instBadge.border}`,
+                  fontWeight: 700
+                }}>
+                  <Building2 size={12} />
+                  {instBadge.label}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.8rem', color: isDarkMode ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>{currentInstitution?.name || 'Sistema Global'}</span>
+                {currentInstitution?.circuit && <span>• Circuito {currentInstitution.circuit}</span>}
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
         {/* Right side controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>

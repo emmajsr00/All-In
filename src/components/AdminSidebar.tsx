@@ -15,11 +15,12 @@ import {
   Sparkles,
   ExternalLink,
   Settings,
-  ArrowLeft
+  ArrowLeft,
+  BellRing
 } from 'lucide-react';
 import type { User, Institution } from '../types';
 
-export type DirectorTab = 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY';
+export type DirectorTab = 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS';
 export type DeveloperTab = 'INSTITUTIONS' | 'USERS' | 'MEMBERSHIPS';
 
 interface AdminSidebarProps {
@@ -120,6 +121,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Creador de Horarios',
       icon: Clock,
       accent: '#f59e0b'
+    },
+    {
+      id: 'ALERTS' as DirectorTab,
+      label: 'Alertas a Padres',
+      icon: BellRing,
+      accent: '#ef4444'
     }
   ];
 
@@ -202,21 +209,20 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           >
             <div
               style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                background: accentGradient,
+                width: isCollapsed ? '38px' : '48px',
+                height: '34px',
+                borderRadius: '9px',
+                background: '#2b3441',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'white',
-                fontWeight: 900,
-                fontSize: '1.05rem',
-                boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+                overflow: 'hidden',
+                border: '1px solid rgba(99, 102, 241, 0.35)',
+                boxShadow: '0 3px 10px rgba(15, 23, 42, 0.22)',
                 flexShrink: 0
               }}
             >
-              {mode === 'DEVELOPER' ? <Sparkles size={18} /> : 'A'}
+              <img src="/logo.png" alt="ALL-IN" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
             {!isCollapsed && (
               <div>

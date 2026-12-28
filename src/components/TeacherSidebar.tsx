@@ -13,11 +13,12 @@ import {
   LogOut,
   User as UserIcon,
   Sparkles,
-  School
+  School,
+  BellRing
 } from 'lucide-react';
 import type { User, Institution } from '../types';
 
-export type TeacherTab = 'overview' | 'sections' | 'schedule' | 'independent';
+export type TeacherTab = 'overview' | 'sections' | 'schedule' | 'alerts' | 'independent';
 
 interface TeacherSidebarProps {
   currentUser: User;
@@ -70,6 +71,12 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
       icon: Clock,
       description: 'Horario semanal interactivo'
     },
+    {
+      id: 'alerts' as TeacherTab,
+      label: 'Alertas a Padres',
+      icon: BellRing,
+      description: 'Avisos y seguimiento a encargados'
+    },
     ...(isIndependent ? [{
       id: 'independent' as TeacherTab,
       label: 'Gestión Independiente',
@@ -119,20 +126,19 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
             title={isCollapsed ? "Clic para expandir menú lateral" : undefined}
           >
             <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              background: 'var(--primary-gradient)',
+              width: isCollapsed ? '38px' : '48px',
+              height: '34px',
+              borderRadius: '9px',
+              background: '#2b3441',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'white',
-              fontWeight: 900,
-              fontSize: '1.05rem',
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
+              overflow: 'hidden',
+              border: '1px solid rgba(99, 102, 241, 0.35)',
+              boxShadow: '0 3px 10px rgba(15, 23, 42, 0.22)',
               flexShrink: 0
             }}>
-              A
+              <img src="/logo.png" alt="ALL-IN" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
             {!isCollapsed && (
               <div>
@@ -180,17 +186,27 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
               <div style={{
-                width: '26px',
-                height: '26px',
+                width: '32px',
+                height: '32px',
                 borderRadius: '8px',
-                background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                background: currentInstitution.logoUrl ? 'var(--bg-card)' : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                border: currentInstitution.logoUrl ? '1px solid var(--border-subtle)' : 'none',
                 color: 'white',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                overflow: 'hidden',
                 flexShrink: 0
               }}>
-                <Building2 size={14} />
+                {currentInstitution.logoUrl ? (
+                  <img
+                    src={currentInstitution.logoUrl}
+                    alt={currentInstitution.name}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  <Building2 size={15} />
+                )}
               </div>
               <div style={{
                 fontSize: '0.68rem',
@@ -254,11 +270,21 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                overflow: 'hidden',
+                padding: 0
               }}
               title={`Colegio: ${currentInstitution.name}. Clic para cambiar.`}
             >
-              <Building2 size={18} />
+              {currentInstitution.logoUrl ? (
+                <img
+                  src={currentInstitution.logoUrl}
+                  alt={currentInstitution.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <Building2 size={18} />
+              )}
             </button>
           </div>
         )}

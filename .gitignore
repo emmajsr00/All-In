@@ -7,10 +7,23 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build
 node_modules
 dist
 dist-ssr
+
+# Environment variables (NEVER commit real Supabase keys)
+.env
+.env.local
+.env.*.local
 *.local
+
+# Local reports / spreadsheets / raw design assets
+Reportes_Locales/
+*.xlsm
+~$*
+Logo.jpg
+Logo Demo.png
 
 # Editor directories and files
 .vscode/*
@@ -22,6 +35,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-~$*
-

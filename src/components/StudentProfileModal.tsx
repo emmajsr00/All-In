@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   User,
   GraduationCap,
@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import { computeMEPStudentGrades } from '../utils/gradeCalculations';
 import { ConductIncidentsModal } from './ConductIncidentsModal';
+import { printElement } from '../utils/pdfExport';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -83,6 +84,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
     historicalEnrollments[0]?.year || 2026
   );
   const [showConductModal, setShowConductModal] = useState(false);
+  const profilePrintRef = useRef<HTMLDivElement>(null);
 
   const activeEnrollment = historicalEnrollments.find(e => e.year === selectedEnrollmentYear) || historicalEnrollments[0];
   const activeGroup = activeEnrollment?.group;
@@ -188,7 +190,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
         padding: '16px'
       }}
     >
-      <div className="glass-panel dossier-print-container" style={{
+      <div ref={profilePrintRef} className="glass-panel dossier-print-container" style={{
         width: '850px',
         maxWidth: '96vw',
         maxHeight: '92vh',
@@ -262,7 +264,15 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (profilePrintRef.current) {
+                  printElement(profilePrintRef.current, {
+                    orientation: 'portrait',
+                    title: `Expediente_${student.firstLastName}_${student.firstName}`,
+                    fitToSinglePage: true
+                  });
+                }
+              }}
               className="btn btn-primary btn-sm no-print"
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
               title="Imprimir expediente o guardar en PDF"

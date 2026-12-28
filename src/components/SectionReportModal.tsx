@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FileText,
   FileSpreadsheet,
   Printer,
   X,
   Award,
-  Calendar
+  Calendar,
+  Download,
+  Loader2
 } from 'lucide-react';
+import { downloadElementAsPDF, printElement } from '../utils/pdfExport';
 import {
   Group,
   Student,
@@ -28,6 +31,7 @@ import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
 
 interface SectionReportModalProps {
   reportGroup: Group;
+  initialMode?: 'GRUPAL' | 'INDIVIDUAL';
   institutionName?: string;
   institutionLogoUrl?: string;
   currentUser?: User;
@@ -41,6 +45,7 @@ interface SectionReportModalProps {
 
 export const SectionReportModal: React.FC<SectionReportModalProps> = ({
   reportGroup,
+  initialMode = 'GRUPAL',
   institutionName = 'Centro Educativo',
   institutionLogoUrl,
   currentUser,
@@ -51,7 +56,9 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
   evaluationConfigs = [],
   onClose
 }) => {
-  const [sectionReportMode, setSectionReportMode] = useState<'GRUPAL' | 'INDIVIDUAL'>('GRUPAL');
+  const [sectionReportMode, setSectionReportMode] = useState<'GRUPAL' | 'INDIVIDUAL'>(initialMode);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const reportContentRef = useRef<HTMLDivElement>(null);
   const [selectedReportStudentId, setSelectedReportStudentId] = useState<string>('');
   const [reportSessions, setReportSessions] = useState<ClassSession[]>([]);
   const [reportDetails, setReportDetails] = useState<SessionStudentDetail[]>([]);
@@ -199,15 +206,62 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
             </h3>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => window.print()}
+              disabled={isExportingPDF}
+              onClick={async () => {
+                if (!reportContentRef.current) return;
+                setIsExportingPDF(true);
+                try {
+                  const orientation = sectionReportMode === 'GRUPAL' ? 'landscape' : 'portrait';
+                  const filename =
+                    sectionReportMode === 'GRUPAL'
+                      ? `Notas_Completas_Seccion_${reportGroup.sectionCode}_${grupalPeriodView}.pdf`
+                      : `Boletin_Seccion_${reportGroup.sectionCode}.pdf`;
+                  await downloadElementAsPDF(reportContentRef.current, {
+                    filename,
+                    orientation,
+                    format: 'letter',
+                    marginMm: 8
+                  });
+                } catch (err) {
+                  console.error('Error descargando PDF de sección:', err);
+                  alert('No se pudo generar el PDF.');
+                } finally {
+                  setIsExportingPDF(false);
+                }
+              }}
+              className="btn btn-primary btn-sm"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                border: 'none',
+                fontWeight: 700
+              }}
+            >
+              {isExportingPDF ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+              <span>{isExportingPDF ? 'Generando...' : 'Descargar PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!reportContentRef.current) return;
+                printElement(reportContentRef.current, {
+                  orientation: sectionReportMode === 'GRUPAL' ? 'landscape' : 'portrait',
+                  title:
+                    sectionReportMode === 'GRUPAL'
+                      ? `Notas_Completas_Seccion_${reportGroup.sectionCode}`
+                      : `Boletin_Seccion_${reportGroup.sectionCode}`
+                });
+              }}
               className="btn btn-secondary btn-sm"
               style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <Printer size={15} />
-              <span>Imprimir / PDF</span>
+              <span>Imprimir</span>
             </button>
             <button
               type="button"
@@ -272,262 +326,345 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
-          {sectionReportMode === 'GRUPAL' ? (
-            <div>
-              {/* Membrete Oficial para reporte grupal */}
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                borderBottom: '2px solid var(--border-subtle)',
-                paddingBottom: '14px',
-                marginBottom: '16px'
-              }}>
-                <div>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 800, letterSpacing: '0.08em', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                    MINISTERIO DE EDUCACIÓN PÚBLICA
+        <div ref={reportContentRef} style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+          {sectionReportMode === 'GRUPAL' ? (() => {
+            const MAX_SINGLE = 20;
+            const MAX_INTERMEDIATE = 22;
+            const MAX_LAST = 19;
+            const studentPages: { rows: Student[]; startIndex: number }[] = [];
+            if (repStudents.length <= MAX_SINGLE) {
+              studentPages.push({ rows: repStudents, startIndex: 0 });
+            } else {
+              let cursor = 0;
+              while (cursor < repStudents.length) {
+                const remaining = repStudents.length - cursor;
+                if (remaining <= MAX_LAST) {
+                  studentPages.push({ rows: repStudents.slice(cursor), startIndex: cursor });
+                  break;
+                }
+                const chunkSize = remaining <= MAX_INTERMEDIATE ? Math.ceil(remaining / 2) : MAX_INTERMEDIATE;
+                studentPages.push({ rows: repStudents.slice(cursor, cursor + chunkSize), startIndex: cursor });
+                cursor += chunkSize;
+              }
+            }
+            const totalPages = studentPages.length;
+            const periodLabelText =
+              grupalPeriodView === 'I_PERIODO'
+                ? 'I Periodo'
+                : grupalPeriodView === 'II_PERIODO'
+                  ? 'II Periodo'
+                  : 'Consolidado Anual';
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* Filtro de Periodo para vista Grupal (no se imprime) */}
+                <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
+                      Sábana Consolidada de Calificaciones por Asignatura
+                    </h4>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Matrícula total: {repStudents.length} estudiantes • {repAssignments.length} asignaturas vinculadas
+                    </div>
                   </div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 900, textTransform: 'uppercase', margin: '2px 0 0' }}>
-                    {institutionName}
-                  </h3>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    Consolidado de Calificaciones de Sección • Sección {reportGroup.sectionCode} • Ciclo Lectivo {reportGroup.year || 2026}
+
+                  <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-surface)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setGrupalPeriodView('I_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: grupalPeriodView === 'I_PERIODO' ? '#4f46e5' : 'transparent',
+                        color: grupalPeriodView === 'I_PERIODO' ? 'white' : 'var(--text-muted)'
+                      }}
+                    >
+                      I Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGrupalPeriodView('II_PERIODO')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: grupalPeriodView === 'II_PERIODO' ? '#4f46e5' : 'transparent',
+                        color: grupalPeriodView === 'II_PERIODO' ? 'white' : 'var(--text-muted)'
+                      }}
+                    >
+                      II Periodo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGrupalPeriodView('ANUAL')}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: grupalPeriodView === 'ANUAL' ? '#4f46e5' : 'transparent',
+                        color: grupalPeriodView === 'ANUAL' ? 'white' : 'var(--text-muted)'
+                      }}
+                    >
+                      Consolidado Anual
+                    </button>
                   </div>
                 </div>
 
-                {/* Logo Institucional (Derecha Arriba) */}
-                <div style={{
-                  width: '68px',
-                  height: '68px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                  marginLeft: '16px'
-                }}>
-                  <img
-                    src={effectiveLogoUrl || DEMO_LOGO_BASE64}
-                    alt="Logo Institucional"
-                    style={{
-                      maxHeight: '100%',
-                      maxWidth: '100%',
-                      objectFit: 'contain'
-                    }}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
-                    }}
-                  />
-                </div>
+                {repStudents.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                    Esta sección no tiene estudiantes registrados aún.
+                  </div>
+                ) : (
+                  studentPages.map((pg, pageIdx) => {
+                    const isLastPage = pageIdx === totalPages - 1;
+                    return (
+                      <div
+                        key={`sec-page-${pageIdx}`}
+                        className="pdf-page"
+                        style={{
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          padding: '20px 24px',
+                          borderRadius: '10px',
+                          border: '1px solid #cbd5e1'
+                        }}
+                      >
+                        {/* Membrete Oficial repetido en cada hoja */}
+                        <div style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          borderBottom: '2px solid #0f172a',
+                          paddingBottom: '10px',
+                          marginBottom: '12px'
+                        }}>
+                          <div>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.08em', color: '#475569', textTransform: 'uppercase' }}>
+                              MINISTERIO DE EDUCACIÓN PÚBLICA • ACTA CONSOLIDADA DE SECCIÓN
+                            </div>
+                            <h3 style={{ fontSize: '1.18rem', fontWeight: 900, textTransform: 'uppercase', margin: '2px 0 0', color: '#0f172a' }}>
+                              {institutionName}
+                            </h3>
+                            <div style={{ fontSize: '0.84rem', color: '#1d4ed8', fontWeight: 800, marginTop: '2px' }}>
+                              Notas Completas • Sección {reportGroup.sectionCode} • {periodLabelText} • Ciclo Lectivo {reportGroup.year || 2026}
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                            <div style={{ textAlign: 'right', fontSize: '0.78rem', color: '#334155' }}>
+                              <div><strong>Estudiantes:</strong> {repStudents.length}</div>
+                              <div><strong>Asignaturas:</strong> {repAssignments.length}</div>
+                              {repGuide && <div><strong>Docente Guía:</strong> {repGuide.name}</div>}
+                              {totalPages > 1 && (
+                                <div style={{ fontWeight: 800, color: '#1d4ed8' }}>
+                                  Página {pageIdx + 1} de {totalPages}
+                                </div>
+                              )}
+                            </div>
+
+                            <div style={{
+                              width: '62px',
+                              height: '62px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}>
+                              <img
+                                src={effectiveLogoUrl || DEMO_LOGO_BASE64}
+                                alt="Logo Institucional"
+                                style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src = DEMO_LOGO_BASE64;
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.78rem' }}>
+                            <thead>
+                              <tr style={{ background: '#0f172a', color: '#ffffff' }}>
+                                <th style={{ padding: '7px 8px', width: '32px', textAlign: 'center', border: '1px solid #0f172a', color: '#ffffff' }}>#</th>
+                                <th style={{ padding: '7px 8px', border: '1px solid #0f172a', color: '#ffffff' }}>Cédula</th>
+                                <th style={{ padding: '7px 10px', border: '1px solid #0f172a', color: '#ffffff' }}>Estudiante</th>
+                                {repAssignments.map(asg => {
+                                  const sub = subjects.find(s => s.id === asg.subjectId);
+                                  return (
+                                    <th key={asg.id} style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', color: '#ffffff' }}>
+                                      {sub?.name || 'Materia'}
+                                    </th>
+                                  );
+                                })}
+                                <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, background: '#1e293b', border: '1px solid #0f172a', color: '#ffffff' }}>Promedio</th>
+                                <th style={{ padding: '7px 8px', textAlign: 'center', border: '1px solid #0f172a', color: '#ffffff' }}>Condición</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {pg.rows.map((st, idx) => {
+                                const globalIdx = pg.startIndex + idx;
+                                const studentGradesList = repAssignments.map(asg => {
+                                  const asgConfig = evaluationConfigs.find(c => c.assignmentId === asg.id);
+                                  const p1Weight = asgConfig?.periods?.find(p => p.periodId === 'I_PERIODO')?.weightPercentage ?? (asgConfig?.periodWeight || 50);
+                                  const p2Weight = asgConfig?.periods?.find(p => p.periodId === 'II_PERIODO')?.weightPercentage ?? (100 - p1Weight);
+
+                                  const sessP1 = reportSessions.filter(s => s.assignmentId === asg.id && (s.periodId || 'I_PERIODO') === 'I_PERIODO');
+                                  const sessP2 = reportSessions.filter(s => s.assignmentId === asg.id && s.periodId === 'II_PERIODO');
+                                  const tgP1 = reportTaskGrades.filter(t => t.assignmentId === asg.id && (t.periodId || 'I_PERIODO') === 'I_PERIODO');
+                                  const tgP2 = reportTaskGrades.filter(t => t.assignmentId === asg.id && t.periodId === 'II_PERIODO');
+                                  const egP1 = reportExamGrades.filter(e => e.assignmentId === asg.id && (e.periodId || 'I_PERIODO') === 'I_PERIODO');
+                                  const egP2 = reportExamGrades.filter(e => e.assignmentId === asg.id && e.periodId === 'II_PERIODO');
+                                  const pgP1 = reportProjectGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                                  const pgP2 = reportProjectGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
+                                  const pfgP1 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
+                                  const pfgP2 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
+
+                                  let g1 = 0;
+                                  let g2 = 0;
+                                  const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
+                                  const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+
+                                  if (asgConfig) {
+                                    const c1 = computeMEPStudentGrades(st, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
+                                    const c2 = computeMEPStudentGrades(st, asgConfig, sessP2, reportDetails, tgP2, egP2, pgP2, pfgP2);
+                                    g1 = c1.notaFinal;
+                                    g2 = c2.notaFinal;
+                                  }
+
+                                  const rawAnual = ((g1 * p1Weight) + (g2 * p2Weight)) / 100;
+                                  const gAnual = Number(rawAnual.toFixed(2));
+
+                                  return { asgId: asg.id, g1, g2, gAnual, hasDataP1, hasDataP2 };
+                                });
+
+                                const validGradesP1 = studentGradesList.filter(g => g.hasDataP1).map(g => g.g1);
+                                const avgP1 = validGradesP1.length > 0 ? Number((validGradesP1.reduce((a, b) => a + b, 0) / validGradesP1.length).toFixed(2)) : 0;
+
+                                const validGradesP2 = studentGradesList.filter(g => g.hasDataP2).map(g => g.g2);
+                                const avgP2 = validGradesP2.length > 0 ? Number((validGradesP2.reduce((a, b) => a + b, 0) / validGradesP2.length).toFixed(2)) : 0;
+
+                                const validAnual = studentGradesList.filter(g => g.hasDataP1 || g.hasDataP2).map(g => g.gAnual);
+                                const avgAnual = validAnual.length > 0 ? Number((validAnual.reduce((a, b) => a + b, 0) / validAnual.length).toFixed(2)) : 0;
+
+                                let displayAverage: string | number = avgP1;
+                                let isPassing = true;
+                                let condicionText = 'En Curso';
+
+                                if (grupalPeriodView === 'I_PERIODO') {
+                                  displayAverage = avgP1;
+                                  isPassing = avgP1 >= 70;
+                                  condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
+                                } else if (grupalPeriodView === 'II_PERIODO') {
+                                  if (isP1Only) {
+                                    displayAverage = '-';
+                                    condicionText = 'Pendiente';
+                                  } else {
+                                    displayAverage = avgP2;
+                                    isPassing = avgP2 >= 70;
+                                    condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
+                                  }
+                                } else {
+                                  if (isAnnualClosed) {
+                                    displayAverage = avgAnual;
+                                    isPassing = avgAnual >= 70;
+                                    condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
+                                  } else {
+                                    displayAverage = avgAnual > 0 ? avgAnual : '-';
+                                    isPassing = avgAnual >= 70;
+                                    condicionText = avgAnual > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
+                                  }
+                                }
+
+                                return (
+                                  <tr key={st.id} style={{ background: globalIdx % 2 === 0 ? '#ffffff' : '#f8fafc', color: '#0f172a' }}>
+                                    <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1', color: '#475569' }}>{globalIdx + 1}</td>
+                                    <td style={{ padding: '5px 8px', fontFamily: 'monospace', border: '1px solid #cbd5e1' }}>{st.idNumber}</td>
+                                    <td style={{ padding: '5px 8px', fontWeight: 700, border: '1px solid #cbd5e1' }}>
+                                      {st.firstLastName} {st.secondLastName} {st.firstName}
+                                    </td>
+                                    {repAssignments.map((asg) => {
+                                      const sGrade = studentGradesList.find(g => g.asgId === asg.id);
+                                      let cellVal: string | number = sGrade?.hasDataP1 ? sGrade.g1 : '-';
+                                      if (grupalPeriodView === 'I_PERIODO') {
+                                        cellVal = sGrade?.hasDataP1 ? sGrade.g1 : '-';
+                                      } else if (grupalPeriodView === 'II_PERIODO') {
+                                        cellVal = isP1Only ? '-' : (sGrade?.hasDataP2 ? sGrade.g2 : '-');
+                                      } else {
+                                        cellVal = (sGrade?.hasDataP1 || sGrade?.hasDataP2) ? sGrade.gAnual : '-';
+                                      }
+
+                                      return (
+                                        <td key={asg.id} style={{ padding: '5px 8px', textAlign: 'center', fontWeight: 600, border: '1px solid #cbd5e1', color: typeof cellVal === 'number' && cellVal < 70 ? '#b91c1c' : '#0f172a' }}>
+                                          {cellVal}
+                                        </td>
+                                      );
+                                    })}
+                                    <td style={{ padding: '5px 8px', textAlign: 'center', fontWeight: 800, border: '1px solid #cbd5e1', color: typeof displayAverage === 'number' && displayAverage < 70 ? '#b91c1c' : '#15803d' }}>
+                                      {displayAverage}
+                                    </td>
+                                    <td style={{ padding: '5px 8px', textAlign: 'center', border: '1px solid #cbd5e1' }}>
+                                      <span style={{
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        background: condicionText === 'Aprobado' ? 'rgba(22, 163, 74, 0.12)' : condicionText === 'Convocatoria' ? 'rgba(220, 38, 38, 0.12)' : '#f1f5f9',
+                                        color: condicionText === 'Aprobado' ? '#15803d' : condicionText === 'Convocatoria' ? '#b91c1c' : '#475569'
+                                      }}>
+                                        {condicionText}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {isLastPage ? (
+                          <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '40px',
+                            textAlign: 'center',
+                            marginTop: '20px',
+                            fontSize: '0.76rem',
+                            color: '#0f172a'
+                          }}>
+                            <div>
+                              <div style={{ borderBottom: '1px solid #0f172a', height: '26px', marginBottom: '5px' }} />
+                              <strong>{repGuide?.name || 'Docente Guía de Sección'}</strong>
+                              <div style={{ color: '#475569', fontSize: '0.7rem' }}>Docente Guía</div>
+                            </div>
+                            <div>
+                              <div style={{ borderBottom: '1px solid #0f172a', height: '26px', marginBottom: '5px' }} />
+                              <strong>Dirección del Centro Educativo</strong>
+                              <div style={{ color: '#475569', fontSize: '0.7rem' }}>Firma y Sello Oficial</div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div style={{ textAlign: 'right', fontSize: '0.74rem', color: '#475569', fontStyle: 'italic', marginTop: '8px' }}>
+                            Continúa en la página {pageIdx + 2} de {totalPages}...
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-                <div>
-                  <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800 }}>
-                    Calificaciones por Asignatura
-                  </h4>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Matrícula total: {repStudents.length} estudiantes • {repAssignments.length} asignaturas vinculadas
-                  </div>
-                </div>
-
-                {/* Filtro de Periodo para vista Grupal */}
-                <div style={{ display: 'flex', gap: '6px', background: 'var(--bg-surface)', padding: '4px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-                  <button
-                    type="button"
-                    onClick={() => setGrupalPeriodView('I_PERIODO')}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: grupalPeriodView === 'I_PERIODO' ? '#4f46e5' : 'transparent',
-                      color: grupalPeriodView === 'I_PERIODO' ? 'white' : 'var(--text-muted)'
-                    }}
-                  >
-                    I Periodo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGrupalPeriodView('II_PERIODO')}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: grupalPeriodView === 'II_PERIODO' ? '#4f46e5' : 'transparent',
-                      color: grupalPeriodView === 'II_PERIODO' ? 'white' : 'var(--text-muted)'
-                    }}
-                  >
-                    II Periodo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGrupalPeriodView('ANUAL')}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: grupalPeriodView === 'ANUAL' ? '#4f46e5' : 'transparent',
-                      color: grupalPeriodView === 'ANUAL' ? 'white' : 'var(--text-muted)'
-                    }}
-                  >
-                    Consolidado Anual
-                  </button>
-                </div>
-              </div>
-
-              {repStudents.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                  Esta sección no tiene estudiantes registrados aún.
-                </div>
-              ) : (
-                <div className="glass-panel" style={{ overflowX: 'auto', border: '1px solid var(--border-subtle)' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
-                    <thead>
-                      <tr style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-subtle)' }}>
-                        <th style={{ padding: '10px 12px', width: '40px' }}>#</th>
-                        <th style={{ padding: '10px 12px' }}>Cédula</th>
-                        <th style={{ padding: '10px 12px' }}>Estudiante</th>
-                        {repAssignments.map(asg => {
-                          const sub = subjects.find(s => s.id === asg.subjectId);
-                          return (
-                            <th key={asg.id} style={{ padding: '10px 12px', textAlign: 'center' }}>
-                              {sub?.name || 'Materia'}
-                            </th>
-                          );
-                        })}
-                        <th style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800 }}>Promedio</th>
-                        <th style={{ padding: '10px 12px', textAlign: 'center' }}>Condición</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {repStudents.map((st, idx) => {
-                        const studentGradesList = repAssignments.map(asg => {
-                          const asgConfig = evaluationConfigs.find(c => c.assignmentId === asg.id);
-                          const p1Weight = asgConfig?.periods?.find(p => p.periodId === 'I_PERIODO')?.weightPercentage ?? (asgConfig?.periodWeight || 50);
-                          const p2Weight = asgConfig?.periods?.find(p => p.periodId === 'II_PERIODO')?.weightPercentage ?? (100 - p1Weight);
-
-                          const sessP1 = reportSessions.filter(s => s.assignmentId === asg.id && (s.periodId || 'I_PERIODO') === 'I_PERIODO');
-                          const sessP2 = reportSessions.filter(s => s.assignmentId === asg.id && s.periodId === 'II_PERIODO');
-                          const tgP1 = reportTaskGrades.filter(t => t.assignmentId === asg.id && (t.periodId || 'I_PERIODO') === 'I_PERIODO');
-                          const tgP2 = reportTaskGrades.filter(t => t.assignmentId === asg.id && t.periodId === 'II_PERIODO');
-                          const egP1 = reportExamGrades.filter(e => e.assignmentId === asg.id && (e.periodId || 'I_PERIODO') === 'I_PERIODO');
-                          const egP2 = reportExamGrades.filter(e => e.assignmentId === asg.id && e.periodId === 'II_PERIODO');
-                          const pgP1 = reportProjectGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
-                          const pgP2 = reportProjectGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
-                          const pfgP1 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && (p.periodId || 'I_PERIODO') === 'I_PERIODO');
-                          const pfgP2 = reportPortfolioGrades.filter(p => p.assignmentId === asg.id && p.periodId === 'II_PERIODO');
-
-                          let g1 = 0;
-                          let g2 = 0;
-                          const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
-                          const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
-
-                          if (asgConfig) {
-                            const c1 = computeMEPStudentGrades(st, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
-                            const c2 = computeMEPStudentGrades(st, asgConfig, sessP2, reportDetails, tgP2, egP2, pgP2, pfgP2);
-                            g1 = c1.notaFinal;
-                            g2 = c2.notaFinal;
-                          }
-
-                          const rawAnual = ((g1 * p1Weight) + (g2 * p2Weight)) / 100;
-                          const gAnual = Number(rawAnual.toFixed(2));
-
-                          return { asgId: asg.id, g1, g2, gAnual, hasDataP1, hasDataP2 };
-                        });
-
-                        const validGradesP1 = studentGradesList.filter(g => g.hasDataP1).map(g => g.g1);
-                        const avgP1 = validGradesP1.length > 0 ? Number((validGradesP1.reduce((a, b) => a + b, 0) / validGradesP1.length).toFixed(2)) : 0;
-
-                        const validGradesP2 = studentGradesList.filter(g => g.hasDataP2).map(g => g.g2);
-                        const avgP2 = validGradesP2.length > 0 ? Number((validGradesP2.reduce((a, b) => a + b, 0) / validGradesP2.length).toFixed(2)) : 0;
-
-                        const validAnual = studentGradesList.filter(g => g.hasDataP1 || g.hasDataP2).map(g => g.gAnual);
-                        const avgAnual = validAnual.length > 0 ? Number((validAnual.reduce((a, b) => a + b, 0) / validAnual.length).toFixed(2)) : 0;
-
-                        let displayAverage: string | number = avgP1;
-                        let isPassing = true;
-                        let condicionText = 'En Curso';
-
-                        if (grupalPeriodView === 'I_PERIODO') {
-                          displayAverage = avgP1;
-                          isPassing = avgP1 >= 70;
-                          condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
-                        } else if (grupalPeriodView === 'II_PERIODO') {
-                          if (isP1Only) {
-                            displayAverage = '-';
-                            condicionText = 'Pendiente';
-                          } else {
-                            displayAverage = avgP2;
-                            isPassing = avgP2 >= 70;
-                            condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
-                          }
-                        } else {
-                          // Consolidado Anual
-                          if (isAnnualClosed) {
-                            displayAverage = avgAnual;
-                            isPassing = avgAnual >= 70;
-                            condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
-                          } else {
-                            displayAverage = avgAnual > 0 ? avgAnual : '-';
-                            isPassing = avgAnual >= 70;
-                            condicionText = avgAnual > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
-                          }
-                        }
-
-                        return (
-                          <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                            <td style={{ padding: '8px 12px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                            <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>{st.idNumber}</td>
-                            <td style={{ padding: '8px 12px', fontWeight: 700 }}>
-                              {st.firstLastName} {st.secondLastName} {st.firstName}
-                            </td>
-                            {repAssignments.map((asg) => {
-                              const sGrade = studentGradesList.find(g => g.asgId === asg.id);
-                              let cellVal: string | number = sGrade?.hasDataP1 ? sGrade.g1 : '-';
-                              if (grupalPeriodView === 'I_PERIODO') {
-                                cellVal = sGrade?.hasDataP1 ? sGrade.g1 : '-';
-                              } else if (grupalPeriodView === 'II_PERIODO') {
-                                cellVal = isP1Only ? '-' : (sGrade?.hasDataP2 ? sGrade.g2 : '-');
-                              } else {
-                                cellVal = (sGrade?.hasDataP1 || sGrade?.hasDataP2) ? sGrade.gAnual : '-';
-                              }
-
-                              return (
-                                <td key={asg.id} style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 600 }}>
-                                  {cellVal}
-                                </td>
-                              );
-                            })}
-                            <td style={{ padding: '8px 12px', textAlign: 'center', fontWeight: 800, color: typeof displayAverage === 'number' && displayAverage < 70 ? '#ef4444' : '#10b981' }}>
-                              {displayAverage}
-                            </td>
-                            <td style={{ padding: '8px 12px', textAlign: 'center' }}>
-                              <span className="badge" style={{
-                                background: condicionText === 'Aprobado' ? 'var(--badge-present-bg)' : condicionText === 'Convocatoria' ? 'var(--badge-unexcused-bg)' : 'var(--bg-main)',
-                                color: condicionText === 'Aprobado' ? 'var(--badge-present-text)' : condicionText === 'Convocatoria' ? 'var(--badge-unexcused-text)' : 'var(--text-muted)',
-                                fontSize: '0.72rem'
-                              }}>
-                                {condicionText}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ) : (
+            );
+          })() : (
             /* Modo INDIVIDUAL */
             (() => {
               const selectedStudent = repStudents.find(s => s.id === selectedReportStudentId) || repStudents[0];
@@ -587,7 +724,7 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
               return (
                 <div>
                   {/* Selector de estudiante */}
-                  <div style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  <div className="no-print" style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <label style={{ fontSize: '0.85rem', fontWeight: 700 }}>
                       Seleccionar Estudiante:
                     </label>
@@ -606,10 +743,11 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                   </div>
 
                   {selectedStudent ? (
-                    <div className="glass-panel" style={{
-                      padding: '30px',
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
+                    <div className="glass-panel pdf-page" style={{
+                      padding: '26px',
+                      background: '#ffffff',
+                      color: '#0f172a',
+                      border: '1px solid #cbd5e1',
                       borderRadius: '12px'
                     }}>
                       {/* Membrete Oficial */}

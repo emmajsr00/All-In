@@ -2,18 +2,16 @@ import React from 'react';
 import {
   Building2,
   ArrowRight,
-  GraduationCap,
   LogOut,
   Sun,
   Moon,
   Users,
   BookOpen,
   Sparkles,
-  School,
-  CheckCircle2,
   ShieldCheck
 } from 'lucide-react';
 import type { User, Institution, Group, TeacherAssignment } from '../types';
+import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
 
 interface TeacherInstitutionHubProps {
   currentUser: User;
@@ -36,7 +34,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
   isDarkMode,
   onToggleTheme
 }) => {
-  // Filtrar estrictamente solo las instituciones ligadas al docente
+  // Filtrar estrictamente solo las instituciones ligadas o creadas por el docente
   const teacherLinkedInstitutions = React.useMemo(() => {
     const ids = new Set<string>();
     if (currentUser.institutionId) ids.add(currentUser.institutionId);
@@ -45,6 +43,12 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
         if (id) ids.add(id);
       });
     }
+    // Instituciones creadas por el docente independiente
+    allInstitutions.forEach(inst => {
+      if (inst.ownerTeacherId === currentUser.id) {
+        ids.add(inst.id);
+      }
+    });
     // Añadir instituciones donde el docente tenga asignaciones de clases o sea guía
     assignments.filter(a => a.teacherId === currentUser.id).forEach(a => {
       const grp = groups.find(g => g.id === a.groupId);
@@ -57,18 +61,16 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
     const list = allInstitutions.filter(inst => ids.has(inst.id));
     if (list.length > 0) return list;
 
-    // Fallback: Si no tiene ninguna, usar su institución asignada principal o la primera
     const primary = allInstitutions.find(i => i.id === currentUser.institutionId);
     return primary ? [primary] : (allInstitutions.length > 0 ? [allInstitutions[0]] : []);
   }, [currentUser, allInstitutions, assignments, groups]);
 
   const getInstitutionTypeLabel = (type: string) => {
     switch (type) {
-      case 'TECHNICAL': return 'Colegio Técnico Profesional (CTP)';
-      case 'HIGH_SCHOOL': return 'Liceo Académico';
-      case 'PRIMARY': return 'Escuela Primaria';
+      case 'COLLEGE': return 'Colegio / Liceo';
+      case 'SCHOOL': return 'Escuela Primaria';
       case 'UNIVERSITY': return 'Universidad / Superior';
-      case 'INDEPENDENT': return 'Docencia Independiente';
+      case 'INDEPENDENT': return 'Espacio Docente';
       default: return 'Centro Educativo';
     }
   };
@@ -80,8 +82,10 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
       flexDirection: 'column',
       background: 'var(--bg-main)',
       color: 'var(--text-main)',
-      position: 'relative'
+      position: 'relative',
+      overflow: 'hidden'
     }}>
+      <StudentAnimatedBackdrop variant="fullscreen" />
       {/* Barra Superior Minimalista */}
       <header style={{
         display: 'flex',
@@ -90,23 +94,25 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
         padding: '16px 28px',
         borderBottom: '1px solid var(--border-subtle)',
         background: 'var(--bg-card)',
-        backdropFilter: 'blur(10px)'
+        backdropFilter: 'blur(10px)',
+        position: 'relative',
+        zIndex: 2
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
-            width: '38px',
+            width: '56px',
             height: '38px',
             borderRadius: '10px',
-            background: 'var(--primary-gradient)',
+            background: '#2b3441',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'white',
-            fontWeight: 800,
-            fontSize: '1.1rem',
-            boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)'
+            overflow: 'hidden',
+            border: '1px solid rgba(99, 102, 241, 0.35)',
+            boxShadow: '0 4px 10px rgba(15, 23, 42, 0.22)',
+            flexShrink: 0
           }}>
-            A
+            <img src="/logo.png" alt="ALL-IN" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           </div>
           <div>
             <div style={{ fontSize: '1.05rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
@@ -192,15 +198,17 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
         </div>
       </header>
 
-      {/* Contenido Central: Workspace Selector */}
+      {/* Contenido Central: Cards por Colegio con Logo */}
       <main style={{
+        position: 'relative',
+        zIndex: 1,
         flex: 1,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '40px 20px',
-        maxWidth: '1080px',
+        padding: '40px 24px',
+        maxWidth: '1120px',
         width: '100%',
         margin: '0 auto'
       }}>
@@ -224,38 +232,37 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
           </div>
 
           <h1 style={{
-            fontSize: '2.2rem',
+            fontSize: '2.15rem',
             fontWeight: 900,
             letterSpacing: '-0.03em',
             marginBottom: '10px',
             lineHeight: 1.2
           }}>
-            ¿En qué institución vas a laborar hoy?
+            ¿En qué institución vas a evaluar hoy?
           </h1>
 
           <p style={{
-            fontSize: '0.98rem',
+            fontSize: '0.96rem',
             color: 'var(--text-muted)',
             lineHeight: 1.5
           }}>
             {teacherLinkedInstitutions.length === 1
-              ? 'Confirma el acceso a tu centro educativo asignado para cargar tus grupos, registro de calificaciones y asistencia.'
-              : 'Selecciona una de tus instituciones educativas para cargar de forma independiente tus secciones, materias y registros correspondientes.'}
+              ? 'Selecciona tu centro educativo para cargar tus secciones, materias, asistencia y registros.'
+              : 'Haz clic en la tarjeta del colegio donde vas a trabajar hoy para cargar de forma independiente sus secciones, materias y calificaciones.'}
           </p>
         </div>
 
-        {/* Cuadrícula de Tarjetas de Instituciones */}
+        {/* Cuadrícula de Cards por Colegio */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: teacherLinkedInstitutions.length === 1
-            ? 'minmax(320px, 520px)'
-            : 'repeat(auto-fit, minmax(320px, 1fr))',
+            ? 'minmax(320px, 480px)'
+            : 'repeat(auto-fit, minmax(310px, 1fr))',
           gap: '24px',
           width: '100%',
           justifyContent: 'center'
         }}>
           {teacherLinkedInstitutions.map((inst) => {
-            // Contar secciones asignadas a este docente en esta institución
             const instGroups = groups.filter(g => g.institutionId === inst.id);
             const teacherAssignmentsInInst = assignments.filter(a => {
               if (a.teacherId !== currentUser.id) return false;
@@ -273,12 +280,12 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                 onClick={() => onSelectInstitution(inst.id)}
                 className="glass-panel"
                 style={{
-                  padding: '30px',
+                  padding: '28px',
                   borderRadius: '22px',
                   border: '1.5px solid var(--border-subtle)',
                   background: 'var(--bg-card)',
                   cursor: 'pointer',
-                  transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+                  transition: 'all 0.22s cubic-bezier(0.16, 1, 0.3, 1)',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
@@ -289,7 +296,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = 'translateY(-4px)';
                   e.currentTarget.style.borderColor = 'var(--primary-500)';
-                  e.currentTarget.style.boxShadow = '0 16px 32px -8px rgba(79, 70, 229, 0.22)';
+                  e.currentTarget.style.boxShadow = '0 16px 32px -8px rgba(79, 70, 229, 0.25)';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = 'translateY(0)';
@@ -302,28 +309,43 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                   position: 'absolute',
                   top: '-40px',
                   right: '-40px',
-                  width: '120px',
-                  height: '120px',
+                  width: '130px',
+                  height: '130px',
                   borderRadius: '50%',
-                  background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(124, 58, 237, 0.02) 100%)',
+                  background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.1) 0%, rgba(124, 58, 237, 0.02) 100%)',
                   pointerEvents: 'none'
                 }} />
 
                 <div>
-                  {/* Icono y Badge de Tipo */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
+                  {/* Logo de la Institución y Badge de Tipo */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '20px' }}>
                     <div style={{
-                      width: '56px',
-                      height: '56px',
+                      width: '62px',
+                      height: '62px',
                       borderRadius: '16px',
-                      background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                      background: inst.logoUrl
+                        ? 'var(--bg-card-solid)'
+                        : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                      border: inst.logoUrl ? '1.5px solid var(--border-subtle)' : 'none',
                       color: 'white',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      boxShadow: '0 6px 18px rgba(79, 70, 229, 0.3)'
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                      boxShadow: inst.logoUrl
+                        ? '0 4px 12px rgba(0, 0, 0, 0.12)'
+                        : '0 6px 18px rgba(79, 70, 229, 0.32)'
                     }}>
-                      <Building2 size={28} />
+                      {inst.logoUrl ? (
+                        <img
+                          src={inst.logoUrl}
+                          alt={inst.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <Building2 size={30} />
+                      )}
                     </div>
 
                     <span className="badge" style={{
@@ -341,9 +363,9 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
 
                   {/* Nombre del Colegio */}
                   <h2 style={{
-                    fontSize: '1.35rem',
+                    fontSize: '1.3rem',
                     fontWeight: 800,
-                    marginBottom: '8px',
+                    marginBottom: '6px',
                     letterSpacing: '-0.02em',
                     lineHeight: 1.25,
                     color: 'var(--text-main)'
@@ -351,16 +373,28 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                     {inst.name}
                   </h2>
 
-                  {inst.code && (
-                    <div style={{
-                      fontSize: '0.78rem',
-                      color: 'var(--text-muted)',
-                      fontWeight: 600,
-                      marginBottom: '18px'
-                    }}>
-                      Código Institucional: <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{inst.code}</span>
-                    </div>
-                  )}
+                  <div style={{
+                    fontSize: '0.78rem',
+                    color: 'var(--text-muted)',
+                    fontWeight: 600,
+                    marginBottom: '18px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    flexWrap: 'wrap'
+                  }}>
+                    {inst.code && (
+                      <span>
+                        Código: <strong style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>{inst.code}</strong>
+                      </span>
+                    )}
+                    {inst.circuit && (
+                      <>
+                        <span>•</span>
+                        <span>{inst.circuit}</span>
+                      </>
+                    )}
+                  </div>
 
                   {/* Estadísticas rápidas en la tarjeta */}
                   <div style={{
@@ -376,9 +410,9 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <Users size={16} color="#4f46e5" />
                       <div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Mis Grupos</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Mis Secciones</div>
                         <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-                          {myGroupsCount > 0 ? `${myGroupsCount} Secciones` : `${instGroups.length} Totales`}
+                          {myGroupsCount} {myGroupsCount === 1 ? 'Sección' : 'Secciones'}
                         </div>
                       </div>
                     </div>
@@ -388,7 +422,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                       <div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Materias</div>
                         <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-                          {teacherAssignmentsInInst.length > 0 ? `${teacherAssignmentsInInst.length} a cargo` : 'Plan regular'}
+                          {teacherAssignmentsInInst.length > 0 ? `${teacherAssignmentsInInst.length} a cargo` : 'Sin asignar'}
                         </div>
                       </div>
                     </div>
@@ -412,7 +446,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                     boxShadow: '0 4px 14px rgba(79, 70, 229, 0.25)'
                   }}
                 >
-                  <span>Entrar al Colegio</span>
+                  <span>Ingresar a Evaluar</span>
                   <ArrowRight size={17} />
                 </button>
               </div>
@@ -422,7 +456,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
 
         {/* Footer Informativo */}
         <div style={{
-          marginTop: '40px',
+          marginTop: '36px',
           textAlign: 'center',
           fontSize: '0.8rem',
           color: 'var(--text-muted)',
@@ -431,7 +465,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
           gap: '6px'
         }}>
           <ShieldCheck size={14} color="#10b981" />
-          <span>Acceso seguro y filtrado por credenciales oficiales del docente</span>
+          <span>Acceso seguro y filtrado por instituciones asignadas o registradas</span>
         </div>
       </main>
     </div>

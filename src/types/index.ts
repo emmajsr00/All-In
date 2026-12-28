@@ -1,5 +1,13 @@
 export type InstitutionType = 'COLLEGE' | 'SCHOOL' | 'UNIVERSITY' | 'INDEPENDENT';
 
+export interface ScheduleSlotConfig {
+  id: string;
+  label: string;       // Ej: "Lección 1", "Receso", "Almuerzo"
+  startTime: string;   // "HH:MM"
+  endTime: string;     // "HH:MM"
+  isBreak?: boolean;   // true = fila separadora de receso o almuerzo
+}
+
 export interface Institution {
   id: string;
   name: string;
@@ -11,6 +19,10 @@ export interface Institution {
   phone?: string;
   email?: string;
   address?: string;
+  ownerTeacherId?: string; // Si fue creada por un docente independiente para su gestión privada
+  scheduleSlots?: ScheduleSlotConfig[]; // Bloques de horas globales del centro educativo
+  scheduleSlotsByGrade?: Record<number, ScheduleSlotConfig[]>; // Bloques de horas por nivel (ej. todos los 10°, 11°, 12°)
+  alertRules?: ParentAlertAutoRules; // Reglas configurables para alertas automáticas a padres
   createdAt: string;
 }
 
@@ -28,6 +40,7 @@ export interface User {
   institutionId: string;
   institutionIds?: string[]; // Instituciones donde labora el docente
   title?: string;
+  defaultClassroom?: string; // Aula o laboratorio habitual asignado al docente (ej. "Aula 14", "Lab. 2")
   avatarUrl?: string;
   idNumber?: string; // Cédula o número de identificación
   phone?: string;
@@ -51,6 +64,7 @@ export interface Group {
   year: number;
   specialty?: string; // e.g. "Ejecutivo para Centro de Servicios", "Ingeniería Informática"
   guideTeacherId?: string;
+  scheduleSlots?: ScheduleSlotConfig[]; // Bloques de horas personalizados solo para esta sección
 }
 
 export interface Subject {
@@ -67,6 +81,7 @@ export interface TeacherAssignment {
   teacherId: string;
   groupId: string;
   subjectId: string;
+  classroom?: string; // Aula o laboratorio específico para esta materia y sección
   isGuia?: boolean;
 }
 
@@ -251,4 +266,77 @@ export interface ScheduleItem {
   startTime: string;
   endTime: string;
   classroom?: string;
+  assignedByAdmin?: boolean; // true si lo asignó Dirección/Admin (protegido contra manipulación del docente)
+}
+
+export type ParentAlertCategory =
+  | 'ABSENCE'
+  | 'LOW_COTIDIANO'
+  | 'MISSING_TASK'
+  | 'LOW_EXAM'
+  | 'LOW_GRADE'
+  | 'CONDUCT'
+  | 'CONGRATULATION'
+  | 'GENERAL';
+
+export interface ParentAlertAutoRules {
+  absences: {
+    enabled: boolean;
+    minUnexcused: number; // Ej. 2 ausencias injustificadas
+    alertOnEscape: boolean; // Alertar ante cualquier fuga de lección
+    minTardies: number; // Ej. 0 = desactivado, o 3 tardías
+  };
+  lowCotidiano: {
+    enabled: boolean;
+    maxLevel: 0 | 1; // 1 = alerta si obtiene 1 o 0; 0 = alerta solo si obtiene 0
+  };
+  missingTasks: {
+    enabled: boolean;
+    minMissingCount: number; // Ej. 1 tarea sin entregar (nota 0)
+  };
+  lowExams: {
+    enabled: boolean;
+    minScore100: number; // Ej. menor a 60 o 70 sobre 100
+  };
+  lowAverage: {
+    enabled: boolean;
+    minGrade: number; // Ej. menor a 70
+  };
+  conduct: {
+    enabled: boolean;
+    level: 'ALL' | 'GRAVE_OR_HIGHER';
+  };
+  channels?: {
+    whatsappEnabled: boolean;
+    emailEnabled: boolean;
+    countryCode?: string; // Ej. "506" para Costa Rica
+    ccEmail?: string;     // Correo administrativo / institucional obligatorio en copia (CC)
+  };
+}
+
+export type ParentAlertPriority = 'LOW' | 'MEDIUM' | 'HIGH';
+export type ParentAlertStatus = 'PENDING' | 'SENT' | 'ACKNOWLEDGED';
+
+export interface ParentAlert {
+  id: string;
+  institutionId: string;
+  studentId: string;
+  groupId: string;
+  subjectId?: string;
+  createdByUserId: string;
+  createdByName: string;
+  senderEmail?: string; // Correo del docente de la materia donde se originó la alerta/ausencia
+  ccEmail?: string;     // Correo administrativo / institucional copiado siempre en el envío
+  category: ParentAlertCategory;
+  priority: ParentAlertPriority;
+  status: ParentAlertStatus;
+  title: string;
+  message: string;
+  guardianName?: string;
+  guardianContact?: string;
+  guardianEmail?: string;
+  sentVia?: 'WHATSAPP' | 'EMAIL' | 'PRINTED' | 'MANUAL';
+  createdAt: string;
+  sentAt?: string;
+  acknowledgedAt?: string;
 }

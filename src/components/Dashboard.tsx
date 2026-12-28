@@ -29,7 +29,9 @@ import {
   Filter,
   UploadCloud,
   FileText,
-  Building2
+  Building2,
+  Edit3,
+  Image as ImageIcon
 } from 'lucide-react';
 import type {
   User,
@@ -40,13 +42,22 @@ import type {
   Student,
   EvaluationConfig,
   ScheduleItem,
-  InstitutionType
+  InstitutionType,
+  ClassSession,
+  SessionStudentDetail,
+  TaskGrade,
+  ExamGrade,
+  ProjectGrade,
+  PortfolioGrade
 } from '../types';
 import { db } from '../db';
 import { AddStudentModal } from './AddStudentModal';
 import { ImportStudentsModal } from './ImportStudentsModal';
 import { ConfirmModal } from './ConfirmModal';
 import { SectionReportModal } from './SectionReportModal';
+import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
+import { ParentAlertsView } from './ParentAlertsView';
+import { groupDaySchedulesIntoBlocks, findCurrentActiveBlock, type GroupedScheduleBlock } from '../utils/scheduleGrouping';
 
 interface DashboardProps {
   currentUser: User;
@@ -58,9 +69,15 @@ interface DashboardProps {
   students: Student[];
   evaluationConfigs: EvaluationConfig[];
   schedules: ScheduleItem[];
-  activeTab?: 'overview' | 'sections' | 'schedule' | 'independent';
-  onSelectTab?: (tab: 'overview' | 'sections' | 'schedule' | 'independent') => void;
-  onSelectAssignment: (assignment: TeacherAssignment) => void;
+  sessions?: ClassSession[];
+  sessionDetails?: SessionStudentDetail[];
+  taskGrades?: TaskGrade[];
+  examGrades?: ExamGrade[];
+  projectGrades?: ProjectGrade[];
+  portfolioGrades?: PortfolioGrade[];
+  activeTab?: 'overview' | 'sections' | 'schedule' | 'alerts' | 'independent';
+  onSelectTab?: (tab: 'overview' | 'sections' | 'schedule' | 'alerts' | 'independent') => void;
+  onSelectAssignment: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
   onOpenRubricsConfig: (assignment: TeacherAssignment) => void;
   onOpenSchedule: () => void;
   onSwitchInstitution?: (institutionId: string) => void;
@@ -77,6 +94,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   students,
   evaluationConfigs,
   schedules,
+  sessions = [],
+  sessionDetails = [],
+  taskGrades = [],
+  examGrades = [],
+  projectGrades = [],
+  portfolioGrades = [],
   activeTab = 'overview',
   onSelectTab,
   onSelectAssignment,
@@ -85,8 +108,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onSwitchInstitution,
   onDataChanged
 }) => {
-  const userAssignments = assignments.filter(a => a.teacherId === currentUser.id);
-  const isIndependent = currentInstitution.type === 'INDEPENDENT' || currentUser.institutionId === 'inst-indep-01';
+  const userAssignments = assignments.filter(a => {
+    if (a.teacherId !== currentUser.id) return false;
+    const grp = groups.find(g => g.id === a.groupId);
+    return grp?.institutionId === currentInstitution.id;
+  });
+  const isIndependent =
+    currentInstitution.type === 'INDEPENDENT' ||
+    currentUser.institutionId === 'inst-indep-01' ||
+    currentInstitution.ownerTeacherId === currentUser.id;
 
   // Instituciones a las que está vinculado el docente (para permitir cambiar sólo entre sus sedes autorizadas)
   const teacherLinkedInstitutions = React.useMemo(() => {
@@ -100,6 +130,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         if (id) ids.add(id);
       });
     }
+    allInstitutions.forEach(inst => {
+      if (inst.ownerTeacherId === currentUser.id) ids.add(inst.id);
+    });
     // Añadir instituciones donde el docente tenga asignaciones de clases o sea guía
     assignments.filter(a => a.teacherId === currentUser.id).forEach(a => {
       const grp = groups.find(g => g.id === a.groupId);
@@ -118,7 +151,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isAssignSubjectOpen, setIsAssignSubjectOpen] = useState(false);
   const [isManageStudentsOpen, setIsManageStudentsOpen] = useState(false);
 
-  // Formularios de Creación
+  // Formularios de Creación / Edición de Sección
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [groupGrade, setGroupGrade] = useState('7');
   const [groupSectionCode, setGroupSectionCode] = useState('');
   const [groupName, setGroupName] = useState('');
@@ -127,20 +161,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [groupInstitutionName, setGroupInstitutionName] = useState<string>(currentInstitution.name);
   const [groupError, setGroupError] = useState<string | null>(null);
 
-  // Modal para registrar nueva institución (para independientes con múltiples centros educativos)
+  useEffect(() => {
+    setGroupInstitutionId(currentInstitution.id);
+    setGroupInstitutionName(currentInstitution.name);
+    setSelectedInstFilter('ALL');
+    setSelectedGradeFilter('ALL');
+  }, [currentInstitution.id, currentInstitution.name]);
+
+  // Modal para registrar o editar colegio/institución (con logo) en Gestión Independiente
   const [isAddNewInstModalOpen, setIsAddNewInstModalOpen] = useState(false);
+  const [editingInstId, setEditingInstId] = useState<string | null>(null);
   const [newInstName, setNewInstName] = useState('');
   const [newInstCode, setNewInstCode] = useState('');
   const [newInstType, setNewInstType] = useState<InstitutionType>('COLLEGE');
+  const [newInstLogoUrl, setNewInstLogoUrl] = useState('');
+  const [newInstCircuit, setNewInstCircuit] = useState('');
+  const [newInstRegional, setNewInstRegional] = useState('');
   const [selectedInstFilter, setSelectedInstFilter] = useState<'ALL' | string>('ALL');
 
   const [subjectName, setSubjectName] = useState('');
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectColor, setSubjectColor] = useState('#4f46e5');
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
   const [subjectError, setSubjectError] = useState<string | null>(null);
 
   const [assignGroupId, setAssignGroupId] = useState('');
   const [assignSubjectId, setAssignSubjectId] = useState('');
+  const [assignClassroom, setAssignClassroom] = useState('');
   const [isGuiaAssignment, setIsGuiaAssignment] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -156,8 +203,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [sectionSearchQuery, setSectionSearchQuery] = useState('');
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<number | 'ALL'>('ALL');
 
+  const getEffectiveGrade = (grp: Group): number => {
+    const match = (grp.sectionCode || '').trim().match(/^(\d{1,2})\s*[-_.\s/]/);
+    if (match) {
+      const inferred = Number(match[1]);
+      if (inferred >= 1 && inferred <= 12) return inferred;
+    }
+    return grp.grade;
+  };
+
   const getGradeLabel = (grade: number) => {
     switch (grade) {
+      case 0: return 'Tutoría / Libre';
       case 1: return 'Primeros (1°)';
       case 2: return 'Segundos (2°)';
       case 3: return 'Terceros (3°)';
@@ -186,7 +243,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     isOpen: false,
     title: '',
     message: '',
-    onConfirm: () => {}
+    onConfirm: () => { }
   });
 
   // Modal de Reportes / Boletines Oficiales de Sección
@@ -246,54 +303,68 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  // Smart Schedule detector: Find if there is an active class right now
-  const [currentActiveSchedule, setCurrentActiveSchedule] = useState<ScheduleItem | null>(null);
+  // Reloj en vivo (actualiza cada 30s) para detectar la clase actual agrupada por bloques
+  const [liveNow, setLiveNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
-    const checkSchedule = () => {
-      const now = new Date();
-      const currentDay = now.getDay();
-      const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-      const found = schedules.find(s => {
-        if (s.teacherId !== currentUser.id) return false;
-        if (s.dayOfWeek === currentDay && currentTimeStr >= s.startTime && currentTimeStr <= s.endTime) {
-          return true;
-        }
-        return false;
-      });
-
-      if (found) {
-        setCurrentActiveSchedule(found);
-      } else {
-        setCurrentActiveSchedule(null);
-      }
-    };
-
-    checkSchedule();
-    const timer = setInterval(checkSchedule, 60000);
+    const timer = setInterval(() => setLiveNow(new Date()), 30000);
     return () => clearInterval(timer);
-  }, [currentUser.id, schedules]);
+  }, []);
 
-  const activeAssignment = currentActiveSchedule
-    ? userAssignments.find(a => a.groupId === currentActiveSchedule.groupId && a.subjectId === currentActiveSchedule.subjectId)
+  const currentDayOfWeek = liveNow.getDay();
+  const daysNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const todayDayName = daysNames[currentDayOfWeek];
+  const currentTimeFormatted = `${String(liveNow.getHours()).padStart(2, '0')}:${String(liveNow.getMinutes()).padStart(2, '0')}`;
+
+  // Lecciones de hoy filtradas estrictamente al colegio/institución activa y agrupadas por bloques consecutivos
+  const instGroupIdSet = new Set(
+    groups.filter(g => g.institutionId === currentInstitution.id).map(g => g.id)
+  );
+  const todaySchedules = schedules
+    .filter(
+      s =>
+        s.teacherId === currentUser.id &&
+        s.dayOfWeek === currentDayOfWeek &&
+        instGroupIdSet.has(s.groupId)
+    )
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+  const todayGroupedBlocks: GroupedScheduleBlock[] = groupDaySchedulesIntoBlocks(todaySchedules);
+  const currentActiveBlock = findCurrentActiveBlock(todayGroupedBlocks, currentTimeFormatted);
+
+  const activeAssignment = currentActiveBlock
+    ? userAssignments.find(a => a.groupId === currentActiveBlock.groupId && a.subjectId === currentActiveBlock.subjectId)
     : null;
 
   const activeGroup = activeAssignment ? groups.find(g => g.id === activeAssignment.groupId) : null;
   const activeSubject = activeAssignment ? subjects.find(s => s.id === activeAssignment.subjectId) : null;
 
-  // Clases programadas para el día de hoy
-  const now = new Date();
-  const currentDayOfWeek = now.getDay();
-  const daysNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-  const todayDayName = daysNames[currentDayOfWeek];
-  const currentTimeFormatted = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const openCreateGroupModal = () => {
+    setEditingGroupId(null);
+    setGroupGrade('7');
+    setGroupSectionCode('');
+    setGroupName('');
+    setGroupSpecialty('');
+    setGroupInstitutionId(currentInstitution.id);
+    setGroupInstitutionName(currentInstitution.name);
+    setGroupError(null);
+    setIsAddGroupOpen(true);
+  };
 
-  const todaySchedules = schedules
-    .filter(s => s.teacherId === currentUser.id && s.dayOfWeek === currentDayOfWeek)
-    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const openEditGroupModal = (grp: Group) => {
+    setEditingGroupId(grp.id);
+    setGroupGrade(String(getEffectiveGrade(grp)));
+    setGroupSectionCode(grp.sectionCode);
+    setGroupName(grp.groupName || '');
+    setGroupSpecialty(grp.specialty || '');
+    setGroupInstitutionId(grp.institutionId || currentInstitution.id);
+    const instObj = allInstitutions.find(i => i.id === grp.institutionId);
+    setGroupInstitutionName(instObj?.name || grp.institutionName || currentInstitution.name);
+    setGroupError(null);
+    setIsAddGroupOpen(true);
+  };
 
-  // Crear Sección / Grupo (Docente Independiente)
+  // Crear o Editar Sección / Grupo (Docente Independiente)
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     setGroupError(null);
@@ -303,17 +374,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
 
-    const exists = groups.some(g => g.sectionCode.toLowerCase() === code.toLowerCase());
+    const targetInstId = groupInstitutionId || currentInstitution.id;
+    const exists = groups.some(
+      g =>
+        g.id !== editingGroupId &&
+        g.institutionId === targetInstId &&
+        g.sectionCode.toLowerCase() === code.toLowerCase()
+    );
     if (exists) {
-      setGroupError(`Ya existe una sección con el código "${code}".`);
+      setGroupError(`Ya existe una sección con el código "${code}" en esta institución.`);
+      return;
+    }
+
+    // Si el código empieza con un grado válido (ej. 7-2, 10-1), priorizar consistencia con el selector
+    const inferredMatch = code.match(/^(\d{1,2})\s*[-_.\s/]/);
+    const parsedGrade = Number(groupGrade);
+    const finalGrade =
+      !isNaN(parsedGrade) && parsedGrade >= 0
+        ? parsedGrade
+        : inferredMatch
+          ? Number(inferredMatch[1])
+          : 7;
+
+    if (editingGroupId) {
+      await db.groups.update(editingGroupId, {
+        institutionId: targetInstId,
+        institutionName: groupInstitutionName || currentInstitution.name,
+        grade: finalGrade,
+        sectionCode: code,
+        groupName: groupName.trim() || undefined,
+        specialty: groupSpecialty.trim() || undefined
+      });
+      setIsAddGroupOpen(false);
+      setEditingGroupId(null);
+      setGroupSectionCode('');
+      setGroupName('');
+      setGroupSpecialty('');
+      if (onDataChanged) onDataChanged();
       return;
     }
 
     const newGroup: Group = {
       id: `grp-${Date.now()}`,
-      institutionId: groupInstitutionId || currentInstitution.id,
+      institutionId: targetInstId,
       institutionName: groupInstitutionName || currentInstitution.name,
-      grade: Number(groupGrade) || 7,
+      grade: finalGrade,
       sectionCode: code,
       groupName: groupName.trim() || undefined,
       year: 2026,
@@ -323,6 +428,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
     await db.groups.add(newGroup);
     setIsAddGroupOpen(false);
+    setEditingGroupId(null);
     setGroupSectionCode('');
     setGroupName('');
     setGroupSpecialty('');
@@ -330,26 +436,91 @@ export const Dashboard: React.FC<DashboardProps> = ({
     if (onDataChanged) onDataChanged();
   };
 
-  // Registrar nueva institución desde el panel independiente
+  // Abrir modal de colegio (nuevo o editar existente con logo)
+  const openCreateInstitutionModal = () => {
+    setEditingInstId(null);
+    setNewInstName('');
+    setNewInstCode('');
+    setNewInstType('COLLEGE');
+    setNewInstLogoUrl('');
+    setNewInstCircuit('');
+    setNewInstRegional('');
+    setIsAddNewInstModalOpen(true);
+  };
+
+  const openEditInstitutionModal = (inst: Institution) => {
+    setEditingInstId(inst.id);
+    setNewInstName(inst.name || '');
+    setNewInstCode(inst.code || '');
+    setNewInstType(inst.type || 'COLLEGE');
+    setNewInstLogoUrl(inst.logoUrl || '');
+    setNewInstCircuit(inst.circuit || '');
+    setNewInstRegional(inst.regionalDirection || '');
+    setIsAddNewInstModalOpen(true);
+  };
+
+  const handleInstLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('El logo no debe superar los 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      if (typeof ev.target?.result === 'string') {
+        setNewInstLogoUrl(ev.target.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Registrar o actualizar colegio/institución desde Gestión Independiente
   const handleAddNewInstitution = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newInstName.trim();
     if (!name) return;
 
-    const newInst: Institution = {
-      id: `inst-cust-${Date.now()}`,
-      name,
-      code: (newInstCode.trim() || name.substring(0, 4)).toUpperCase(),
-      type: newInstType,
-      createdAt: new Date().toISOString()
-    };
+    if (editingInstId) {
+      await db.institutions.update(editingInstId, {
+        name,
+        code: (newInstCode.trim() || name.substring(0, 4)).toUpperCase(),
+        type: newInstType,
+        logoUrl: newInstLogoUrl.trim() || undefined,
+        circuit: newInstCircuit.trim() || undefined,
+        regionalDirection: newInstRegional.trim() || undefined
+      });
+    } else {
+      const newInst: Institution = {
+        id: `inst-cust-${Date.now()}`,
+        name,
+        code: (newInstCode.trim() || name.substring(0, 4)).toUpperCase(),
+        type: newInstType,
+        logoUrl: newInstLogoUrl.trim() || undefined,
+        circuit: newInstCircuit.trim() || undefined,
+        regionalDirection: newInstRegional.trim() || undefined,
+        ownerTeacherId: currentUser.id,
+        createdAt: new Date().toISOString()
+      };
 
-    await db.institutions.add(newInst);
-    setGroupInstitutionId(newInst.id);
-    setGroupInstitutionName(newInst.name);
+      await db.institutions.add(newInst);
+
+      // Vincular automáticamente al usuario para que aparezca de inmediato en el desplegable de inicio
+      const currentIds = Array.isArray(currentUser.institutionIds) ? currentUser.institutionIds : [];
+      const mergedIds = Array.from(new Set([...currentIds, currentUser.institutionId, newInst.id].filter(Boolean)));
+      await db.users.update(currentUser.id, { institutionIds: mergedIds });
+
+      setGroupInstitutionId(newInst.id);
+      setGroupInstitutionName(newInst.name);
+    }
+
     setIsAddNewInstModalOpen(false);
+    setEditingInstId(null);
     setNewInstName('');
     setNewInstCode('');
+    setNewInstLogoUrl('');
+    setNewInstCircuit('');
+    setNewInstRegional('');
     if (onDataChanged) onDataChanged();
   };
 
@@ -384,7 +555,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   };
 
-  // Crear Materia (Docente Independiente)
+  const openCreateSubjectModal = () => {
+    setEditingSubjectId(null);
+    setSubjectName('');
+    setSubjectCode('');
+    setSubjectColor('#4f46e5');
+    setSubjectError(null);
+    setIsAddSubjectOpen(true);
+  };
+
+  const openEditSubjectModal = (sub: Subject) => {
+    setEditingSubjectId(sub.id);
+    setSubjectName(sub.name);
+    setSubjectCode(sub.code || '');
+    setSubjectColor(sub.color || '#4f46e5');
+    setSubjectError(null);
+    setIsAddSubjectOpen(true);
+  };
+
+  // Crear o Editar Materia (Docente Independiente)
   const handleCreateSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubjectError(null);
@@ -394,26 +583,62 @@ export const Dashboard: React.FC<DashboardProps> = ({
       return;
     }
 
-    const exists = subjects.some(s => s.name.toLowerCase() === name.toLowerCase());
+    const exists = subjects.some(
+      s =>
+        s.id !== editingSubjectId &&
+        s.institutionId === currentInstitution.id &&
+        (!s.teacherId || s.teacherId === currentUser.id) &&
+        s.name.toLowerCase() === name.toLowerCase()
+    );
     if (exists) {
-      setSubjectError(`Ya existe la materia "${name}".`);
+      setSubjectError(`Ya existe la materia "${name}" en ${currentInstitution.name}.`);
       return;
     }
 
-    const newSubject: Subject = {
-      id: `sub-${Date.now()}`,
-      institutionId: currentInstitution.id,
-      name,
-      code: (subjectCode.trim() || name.substring(0, 4)).toUpperCase(),
-      color: subjectColor,
-      teacherId: currentUser.id
-    };
+    if (editingSubjectId) {
+      await db.subjects.update(editingSubjectId, {
+        name,
+        code: (subjectCode.trim() || name.substring(0, 4)).toUpperCase(),
+        color: subjectColor
+      });
+    } else {
+      const newSubject: Subject = {
+        id: `sub-${Date.now()}`,
+        institutionId: currentInstitution.id,
+        name,
+        code: (subjectCode.trim() || name.substring(0, 4)).toUpperCase(),
+        color: subjectColor,
+        teacherId: currentUser.id
+      };
+      await db.subjects.add(newSubject);
+    }
 
-    await db.subjects.add(newSubject);
     setIsAddSubjectOpen(false);
+    setEditingSubjectId(null);
     setSubjectName('');
     setSubjectCode('');
     if (onDataChanged) onDataChanged();
+  };
+
+  // Eliminar Materia (Docente Independiente)
+  const handleDeleteSubject = (sub: Subject) => {
+    const linkedAsgs = userAssignments.filter(a => a.subjectId === sub.id);
+    setConfirmModalConfig({
+      isOpen: true,
+      title: 'Eliminar Materia',
+      message: linkedAsgs.length > 0
+        ? `¿Estás seguro de eliminar "${sub.name}"? Esta materia está asignada a ${linkedAsgs.length} sección(es) y también se removerán esas asignaciones.`
+        : `¿Estás seguro de eliminar la materia "${sub.name}"?`,
+      type: 'danger',
+      confirmText: 'Sí, eliminar materia',
+      onConfirm: async () => {
+        for (const asg of linkedAsgs) {
+          await db.assignments.delete(asg.id);
+        }
+        await db.subjects.delete(sub.id);
+        if (onDataChanged) onDataChanged();
+      }
+    });
   };
 
   // Asignar Materia a Grupo
@@ -439,6 +664,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       teacherId: currentUser.id,
       groupId: assignGroupId,
       subjectId: assignSubjectId,
+      classroom: assignClassroom.trim() || undefined,
       isGuia: isGuiaAssignment
     };
 
@@ -468,6 +694,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setIsAssignSubjectOpen(false);
     setAssignGroupId('');
     setAssignSubjectId('');
+    setAssignClassroom('');
     setIsGuiaAssignment(false);
     if (onDataChanged) onDataChanged();
   };
@@ -514,14 +741,22 @@ export const Dashboard: React.FC<DashboardProps> = ({
     year: 'numeric'
   }).format(new Date());
 
-  // Grupos y materias filtrados exclusivamente para este docente en modo independiente
+  // Grupos y materias filtrados estrictamente por el colegio / institución seleccionada
   const myGroups = isIndependent
-    ? groups.filter(g => g.guideTeacherId === currentUser.id || g.institutionId === currentInstitution.id || userAssignments.some(a => a.groupId === g.id))
-    : groups;
+    ? groups.filter(
+      g =>
+        g.institutionId === currentInstitution.id &&
+        (g.guideTeacherId === currentUser.id || userAssignments.some(a => a.groupId === g.id))
+    )
+    : groups.filter(g => g.institutionId === currentInstitution.id);
 
   const mySubjects = isIndependent
-    ? subjects.filter(s => !s.teacherId || s.teacherId === currentUser.id || s.institutionId === currentInstitution.id || userAssignments.some(a => a.subjectId === s.id))
-    : subjects;
+    ? subjects.filter(
+      s =>
+        s.institutionId === currentInstitution.id &&
+        (!s.teacherId || s.teacherId === currentUser.id || userAssignments.some(a => a.subjectId === s.id))
+    )
+    : subjects.filter(s => s.institutionId === currentInstitution.id);
 
   const myGroupIds = new Set(myGroups.map(g => g.id));
   const myStudents = students.filter(s => myGroupIds.has(s.groupId));
@@ -562,11 +797,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   });
 
-  const availableGrades = Array.from(new Set(allTeacherSections.map(g => g.grade))).sort((a, b) => a - b);
+  // Auto-corregir en base de datos si alguna sección tiene grado desfasado respecto a su código (ej. "7-2" con grade 9 -> 7)
+  useEffect(() => {
+    const mismatched = myGroups.filter(g => getEffectiveGrade(g) !== g.grade);
+    if (mismatched.length > 0) {
+      Promise.all(mismatched.map(g => db.groups.update(g.id, { grade: getEffectiveGrade(g) }))).then(() => {
+        if (onDataChanged) onDataChanged();
+      });
+    }
+  }, [myGroups.map(g => `${g.id}:${g.grade}:${g.sectionCode}`).join('|')]);
+
+  const availableGrades = Array.from(new Set(allTeacherSections.map(g => getEffectiveGrade(g)))).sort((a, b) => a - b);
 
   // Filtrado reactivo de Secciones / Grupos (idéntico a DirectorView)
   const sectionsToDisplay = allTeacherSections.filter(grp => {
-    if (selectedGradeFilter !== 'ALL' && grp.grade !== selectedGradeFilter) {
+    if (selectedGradeFilter !== 'ALL' && getEffectiveGrade(grp) !== selectedGradeFilter) {
       return false;
     }
 
@@ -617,7 +862,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           position: 'relative',
           overflow: 'hidden'
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px' }}>
+          <StudentAnimatedBackdrop variant="banner" />
+          <div style={{ position: 'relative', zIndex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
                 <span className="badge" style={{ background: isIndependent ? '#4f46e5' : 'rgba(79, 70, 229, 0.18)', color: isIndependent ? '#ffffff' : '#4f46e5', fontWeight: 800 }}>
@@ -670,6 +916,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Quick Stats Grid */}
           <div style={{
+            position: 'relative',
+            zIndex: 1,
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
             gap: '16px',
@@ -776,6 +1024,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              {activeTab === 'independent' && (
+                <button
+                  onClick={openCreateInstitutionModal}
+                  className="btn btn-primary"
+                  style={{ fontSize: '0.86rem', background: 'linear-gradient(135deg, #4f46e5 0%, #0ea5e9 100%)', fontWeight: 700, boxShadow: '0 4px 14px rgba(79, 70, 229, 0.28)' }}
+                >
+                  <Building2 size={16} />
+                  + Registrar Colegio
+                </button>
+              )}
               <button
                 onClick={() => {
                   if (myGroups.length > 0 && !studentManagingGroupId) {
@@ -784,13 +1042,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   setIsManageStudentsOpen(true);
                 }}
                 className="btn btn-primary"
-                style={{ fontSize: '0.88rem', background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', fontWeight: 700, boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)' }}
+                style={{ fontSize: '0.86rem', background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', fontWeight: 700, boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)' }}
               >
                 <Users size={16} />
                 Alumnos por Sección
               </button>
               <button
-                onClick={() => { setGroupError(null); setIsAddGroupOpen(true); }}
+                onClick={openCreateGroupModal}
                 className="btn btn-secondary"
                 style={{ fontSize: '0.85rem' }}
               >
@@ -798,7 +1056,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 + Nueva Sección
               </button>
               <button
-                onClick={() => { setSubjectError(null); setIsAddSubjectOpen(true); }}
+                onClick={openCreateSubjectModal}
                 className="btn btn-secondary"
                 style={{ fontSize: '0.85rem' }}
               >
@@ -815,11 +1073,261 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Tarjeta dedicada de Mis Colegios / Instituciones dentro de Gestión Independiente */}
+          {activeTab === 'independent' && (
+            <div style={{
+              marginTop: '20px',
+              paddingTop: '18px',
+              borderTop: '1px solid var(--border-subtle)'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h3 style={{ fontSize: '0.98rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Building2 size={17} color="#4f46e5" />
+                    Mis Colegios e Instituciones ({teacherLinkedInstitutions.length})
+                  </h3>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
+                    Agrega el logo y nombre de cada institución para verlos en el desplegable de inicio.
+                  </p>
+                </div>
+              </div>
+
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                gap: '12px'
+              }}>
+                {teacherLinkedInstitutions.map(inst => {
+                  const isCurrent = inst.id === currentInstitution.id;
+                  const instSecCount = groups.filter(
+                    g =>
+                      g.institutionId === inst.id &&
+                      (g.guideTeacherId === currentUser.id ||
+                        assignments.some(a => a.teacherId === currentUser.id && a.groupId === g.id))
+                  ).length;
+                  const instSubCount = subjects.filter(
+                    s =>
+                      s.institutionId === inst.id &&
+                      (!s.teacherId || s.teacherId === currentUser.id)
+                  ).length;
+                  return (
+                    <div
+                      key={inst.id}
+                      style={{
+                        padding: '14px',
+                        borderRadius: '14px',
+                        background: 'var(--bg-card)',
+                        border: isCurrent ? '1.5px solid var(--primary-500)' : '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '12px',
+                          background: inst.logoUrl ? 'var(--bg-main)' : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                          border: inst.logoUrl ? '1px solid var(--border-subtle)' : 'none',
+                          color: 'white',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                          flexShrink: 0
+                        }}>
+                          {inst.logoUrl ? (
+                            <img src={inst.logoUrl} alt={inst.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <Building2 size={20} />
+                          )}
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{
+                            fontSize: '0.9rem',
+                            fontWeight: 800,
+                            color: 'var(--text-main)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }} title={inst.name}>
+                            {inst.name}
+                          </div>
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                            {inst.code ? `${inst.code} • ` : ''}
+                            {instSecCount} {instSecCount === 1 ? 'sección' : 'secciones'} • {instSubCount} {instSubCount === 1 ? 'materia' : 'materias'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          onClick={() => openEditInstitutionModal(inst)}
+                          className="btn btn-secondary btn-sm"
+                          style={{ flex: 1, fontSize: '0.76rem', fontWeight: 700 }}
+                          title="Subir o cambiar logotipo y datos de esta institución"
+                        >
+                          <Edit3 size={13} color="#4f46e5" />
+                          <span>{inst.logoUrl ? 'Editar / Logo' : 'Agregar Logo'}</span>
+                        </button>
+                        {!isCurrent && onSwitchInstitution && (
+                          <button
+                            type="button"
+                            onClick={() => onSwitchInstitution(inst.id)}
+                            className="btn btn-primary btn-sm"
+                            style={{ fontSize: '0.76rem', fontWeight: 700 }}
+                          >
+                            Usar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Catálogo de Mis Materias / Asignaturas creadas */}
+              <div style={{
+                marginTop: '22px',
+                paddingTop: '18px',
+                borderTop: '1px solid var(--border-subtle)'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                  <div>
+                    <h3 style={{ fontSize: '0.98rem', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <BookOpen size={17} color="#06b6d4" />
+                      <span>Mis Materias / Asignaturas ({mySubjects.length})</span>
+                      <span className="badge" style={{ background: 'rgba(79, 70, 229, 0.12)', color: '#4f46e5', fontSize: '0.72rem', fontWeight: 700 }}>
+                        {currentInstitution.name}
+                      </span>
+                    </h3>
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
+                      Materias registradas exclusivamente para <strong>{currentInstitution.name}</strong>. Cambia de colegio para ver las de otra institución.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCreateSubjectModal}
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: '0.78rem', fontWeight: 700 }}
+                  >
+                    <BookPlus size={14} color="#06b6d4" />
+                    <span>+ Nueva Materia</span>
+                  </button>
+                </div>
+
+                {mySubjects.length === 0 ? (
+                  <div style={{
+                    padding: '18px',
+                    borderRadius: '12px',
+                    border: '1px dashed var(--border-subtle)',
+                    background: 'var(--bg-card)',
+                    textAlign: 'center',
+                    fontSize: '0.84rem',
+                    color: 'var(--text-muted)'
+                  }}>
+                    Aún no has registrado materias para <strong>{currentInstitution.name}</strong>. Haz clic en <strong>+ Nueva Materia</strong> para crear la primera.
+                  </div>
+                ) : (
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                    gap: '12px'
+                  }}>
+                    {mySubjects.map(sub => {
+                      const subAsgs = userAssignments.filter(a => a.subjectId === sub.id);
+                      const assignedCodes = subAsgs
+                        .map(a => groups.find(g => g.id === a.groupId)?.sectionCode)
+                        .filter(Boolean);
+                      const accentColor = sub.color || '#4f46e5';
+
+                      return (
+                        <div
+                          key={sub.id}
+                          style={{
+                            padding: '14px',
+                            borderRadius: '14px',
+                            background: 'var(--bg-card)',
+                            border: '1px solid var(--border-subtle)',
+                            borderLeft: `4px solid ${accentColor}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            gap: '10px'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{
+                                fontSize: '0.9rem',
+                                fontWeight: 800,
+                                color: 'var(--text-main)',
+                                lineHeight: 1.25
+                              }}>
+                                {sub.name}
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
+                                <span style={{
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  fontFamily: 'var(--font-mono)',
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  background: `${accentColor}1a`,
+                                  color: accentColor
+                                }}>
+                                  {sub.code || 'MAT'}
+                                </span>
+                                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                  {subAsgs.length === 0
+                                    ? 'Sin secciones asignadas'
+                                    : `${subAsgs.length} ${subAsgs.length === 1 ? 'sección' : 'secciones'}`}
+                                </span>
+                              </div>
+                              {assignedCodes.length > 0 && (
+                                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                  Grupos: <strong style={{ color: 'var(--text-main)' }}>{assignedCodes.join(', ')}</strong>
+                                </div>
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                onClick={() => openEditSubjectModal(sub)}
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '5px 7px' }}
+                                title="Editar nombre, código o color de esta materia"
+                              >
+                                <Edit3 size={14} color="#4f46e5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSubject(sub)}
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '5px 7px', color: '#ef4444' }}
+                                title="Eliminar esta materia"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Smart Active Class Card */}
-      {currentActiveSchedule && activeAssignment && (activeTab === 'overview' || activeTab === 'schedule') && (
+      {currentActiveBlock && activeAssignment && (activeTab === 'overview' || activeTab === 'schedule') && (
         <div className="glass-panel" style={{
           padding: '20px 24px',
           background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.08) 100%)',
@@ -846,13 +1354,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <span className="badge" style={{ background: '#10b981', color: 'white' }}>
                   ● CLASE EN CURSO AHORA
                 </span>
+                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#059669', fontWeight: 800 }}>
+                  {currentActiveBlock.lessonsCount} {currentActiveBlock.lessonsCount === 1 ? 'lección' : 'lecciones'}
+                </span>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Bloque: {currentActiveSchedule.startTime} - {currentActiveSchedule.endTime}
-                  {currentActiveSchedule.classroom && ` • ${currentActiveSchedule.classroom}`}
+                  Bloque: {currentActiveBlock.startTime} - {currentActiveBlock.endTime}
+                  {currentActiveBlock.classroom && ` • 📍 ${currentActiveBlock.classroom}`}
                 </span>
               </div>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '4px' }}>
@@ -863,12 +1374,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <button
-              onClick={() => onSelectAssignment(activeAssignment)}
+              onClick={() => onSelectAssignment(activeAssignment, currentActiveBlock.lessonsCount)}
               className="btn btn-primary"
               style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)' }}
             >
               <Play size={16} />
-              Abrir Registro de la Clase
+              Evaluar ({currentActiveBlock.lessonsCount} {currentActiveBlock.lessonsCount === 1 ? 'lección' : 'lecciones'})
             </button>
           </div>
         </div>
@@ -877,198 +1388,233 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* Mini-Widget: Clases de Hoy / Horario Rápido del Día */}
       {(activeTab === 'overview' || activeTab === 'schedule') && (
         <div className="glass-panel" style={{
-        padding: '20px 24px',
-        borderRadius: '16px',
-        border: '1px solid var(--border-subtle)',
-        background: 'var(--bg-card)'
-      }}>
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: todaySchedules.length > 0 ? '16px' : '0'
+          padding: '20px 24px',
+          borderRadius: '16px',
+          border: '1px solid var(--border-subtle)',
+          background: 'var(--bg-card)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-              color: 'white',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 10px rgba(99, 102, 241, 0.3)'
-            }}>
-              <Calendar size={18} />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0 }}>
-                  Clases de Hoy — {todayDayName}
-                </h3>
-                <span className="badge" style={{
-                  background: todaySchedules.length > 0 ? 'rgba(79, 70, 229, 0.12)' : 'rgba(100, 116, 139, 0.12)',
-                  color: todaySchedules.length > 0 ? '#4f46e5' : 'var(--text-muted)',
-                  fontSize: '0.72rem',
-                  fontWeight: 700
-                }}>
-                  {todaySchedules.length} {todaySchedules.length === 1 ? 'lección' : 'lecciones'} programadas
-                </span>
-              </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                Acceso directo para calificar o pasar asistencia en tus lecciones del día
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={onOpenSchedule}
-            className="btn btn-sm btn-secondary"
-            style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <Clock size={14} color="#6366f1" />
-            <span>Ver Horario Semanal</span>
-          </button>
-        </div>
-
-        {todaySchedules.length > 0 ? (
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '12px'
-          }}>
-            {todaySchedules.map(sch => {
-              const grp = groups.find(g => g.id === sch.groupId);
-              const sub = subjects.find(s => s.id === sch.subjectId);
-              const asg = userAssignments.find(a => a.groupId === sch.groupId && a.subjectId === sch.subjectId);
-
-              const isPast = currentTimeFormatted > sch.endTime;
-              const isCurrent = currentTimeFormatted >= sch.startTime && currentTimeFormatted <= sch.endTime;
-              const isUpcoming = currentTimeFormatted < sch.startTime;
-
-              return (
-                <div
-                  key={sch.id}
-                  style={{
-                    background: isCurrent
-                      ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(5, 150, 105, 0.04) 100%)'
-                      : 'var(--bg-main)',
-                    border: isCurrent
-                      ? '2px solid #10b981'
-                      : '1px solid var(--border-subtle)',
-                    borderRadius: '12px',
-                    padding: '14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    transition: 'transform 0.15s ease'
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: isCurrent ? '#059669' : 'var(--text-main)',
-                        fontFamily: 'var(--font-mono)'
-                      }}>
-                        <Clock size={13} color={isCurrent ? '#10b981' : '#6366f1'} />
-                        {sch.startTime} - {sch.endTime}
-                      </div>
-
-                      {isCurrent && (
-                        <span className="badge" style={{ background: '#10b981', color: '#ffffff', fontSize: '0.68rem', fontWeight: 800 }}>
-                          ● EN CURSO
-                        </span>
-                      )}
-                      {isUpcoming && (
-                        <span className="badge" style={{ background: 'rgba(79, 70, 229, 0.12)', color: '#4f46e5', fontSize: '0.68rem', fontWeight: 700 }}>
-                          Próxima
-                        </span>
-                      )}
-                      {isPast && (
-                        <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)', fontSize: '0.68rem', fontWeight: 600 }}>
-                          ✓ Concluida
-                        </span>
-                      )}
-                    </div>
-
-                    <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }}>
-                      {grp?.groupName || `Sección ${grp?.sectionCode || 'Sin sección'}`}
-                    </div>
-
-                    <div style={{ fontSize: '0.82rem', color: '#6366f1', fontWeight: 600, marginTop: '2px' }}>
-                      {sub?.name || 'Materia'}
-                    </div>
-
-                    {sch.classroom && (
-                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        📍 {sch.classroom}
-                      </div>
-                    )}
-                  </div>
-
-                  {asg ? (
-                    <button
-                      onClick={() => onSelectAssignment(asg)}
-                      className="btn btn-sm btn-primary"
-                      style={{
-                        width: '100%',
-                        fontSize: '0.78rem',
-                        padding: '6px 10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        borderRadius: '8px',
-                        background: isCurrent ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' : undefined
-                      }}
-                    >
-                      <Play size={13} />
-                      <span>Abrir Registro y Calificar</span>
-                    </button>
-                  ) : (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                      Sin asignación vinculada
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
           <div style={{
             display: 'flex',
-            alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '16px',
+            alignItems: 'center',
             flexWrap: 'wrap',
-            paddingTop: '6px'
+            gap: '12px',
+            marginBottom: todaySchedules.length > 0 ? '16px' : '0'
           }}>
-            <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', margin: 0 }}>
-              Hoy {todayDayName.toLowerCase()} no tienes lecciones fijadas en tu horario. Puedes usar este tiempo para calificar actividades pendientes o planificar.
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '10px',
+                background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                color: 'white',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 10px rgba(99, 102, 241, 0.3)'
+              }}>
+                <Calendar size={18} />
+              </div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0 }}>
+                    Clases de Hoy — {todayDayName}
+                  </h3>
+                  <span className="badge" style={{
+                    background: todaySchedules.length > 0 ? 'rgba(79, 70, 229, 0.12)' : 'rgba(100, 116, 139, 0.12)',
+                    color: todaySchedules.length > 0 ? '#4f46e5' : 'var(--text-muted)',
+                    fontSize: '0.72rem',
+                    fontWeight: 700
+                  }}>
+                    {todaySchedules.length} {todaySchedules.length === 1 ? 'lección' : 'lecciones'} programadas
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                  Acceso directo para calificar o pasar asistencia en tus lecciones del día
+                </p>
+              </div>
+            </div>
+
             <button
               onClick={onOpenSchedule}
               className="btn btn-sm btn-secondary"
-              style={{ fontSize: '0.78rem' }}
+              style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
-              Configurar Horario
+              <Clock size={14} color="#6366f1" />
+              <span>Ver Horario Semanal</span>
             </button>
           </div>
-        )}
-      </div>
+
+          {todayGroupedBlocks.length > 0 ? (
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+              gap: '12px'
+            }}>
+              {todayGroupedBlocks.map(block => {
+                const grp = groups.find(g => g.id === block.groupId);
+                const sub = subjects.find(s => s.id === block.subjectId);
+                const asg = userAssignments.find(a => a.groupId === block.groupId && a.subjectId === block.subjectId);
+
+                const isPast = currentTimeFormatted > block.endTime;
+                const isCurrent = currentTimeFormatted >= block.startTime && currentTimeFormatted <= block.endTime;
+                const isUpcoming = currentTimeFormatted < block.startTime;
+
+                return (
+                  <div
+                    key={block.id}
+                    style={{
+                      background: isCurrent
+                        ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(5, 150, 105, 0.04) 100%)'
+                        : 'var(--bg-main)',
+                      border: isCurrent
+                        ? '2px solid #10b981'
+                        : '1px solid var(--border-subtle)',
+                      borderRadius: '12px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      transition: 'transform 0.15s ease'
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '6px', flexWrap: 'wrap' }}>
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          color: isCurrent ? '#059669' : 'var(--text-main)',
+                          fontFamily: 'var(--font-mono)'
+                        }}>
+                          <Clock size={13} color={isCurrent ? '#10b981' : '#6366f1'} />
+                          {block.startTime} - {block.endTime}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <span className="badge" style={{
+                            background: 'rgba(79, 70, 229, 0.12)',
+                            color: '#4f46e5',
+                            fontSize: '0.68rem',
+                            fontWeight: 800
+                          }}>
+                            {block.lessonsCount} {block.lessonsCount === 1 ? 'lección' : 'lecciones'}
+                          </span>
+                          {isCurrent && (
+                            <span className="badge" style={{ background: '#10b981', color: '#ffffff', fontSize: '0.68rem', fontWeight: 800 }}>
+                              ● EN CURSO
+                            </span>
+                          )}
+                          {isUpcoming && (
+                            <span className="badge" style={{ background: 'rgba(14, 165, 233, 0.12)', color: '#0284c7', fontSize: '0.68rem', fontWeight: 700 }}>
+                              Próxima
+                            </span>
+                          )}
+                          {isPast && (
+                            <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)', fontSize: '0.68rem', fontWeight: 600 }}>
+                              ✓ Concluida
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }}>
+                        {grp?.groupName || `Sección ${grp?.sectionCode || 'Sin sección'}`}
+                      </div>
+
+                      <div style={{ fontSize: '0.82rem', color: sub?.color || '#6366f1', fontWeight: 700, marginTop: '2px' }}>
+                        {sub?.name || 'Materia'}
+                      </div>
+
+                      {block.classroom && (
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                          📍 {block.classroom}
+                        </div>
+                      )}
+                    </div>
+
+                    {asg ? (
+                      <button
+                        onClick={() => onSelectAssignment(asg, block.lessonsCount)}
+                        className="btn btn-sm btn-primary"
+                        style={{
+                          width: '100%',
+                          fontSize: '0.8rem',
+                          padding: '7px 10px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                          borderRadius: '8px',
+                          fontWeight: 700,
+                          background: isCurrent ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' : undefined
+                        }}
+                      >
+                        <Play size={13} />
+                        <span>
+                          Evaluar ({block.lessonsCount} {block.lessonsCount === 1 ? 'lección' : 'lecciones'})
+                        </span>
+                      </button>
+                    ) : (
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                        Sin asignación vinculada
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px',
+              flexWrap: 'wrap',
+              paddingTop: '6px'
+            }}>
+              <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', margin: 0 }}>
+                Hoy {todayDayName.toLowerCase()} no tienes lecciones fijadas en tu horario. Puedes usar este tiempo para calificar actividades pendientes o planificar.
+              </p>
+              <button
+                onClick={onOpenSchedule}
+                className="btn btn-sm btn-secondary"
+                style={{ fontSize: '0.78rem' }}
+              >
+                Configurar Horario
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Pestaña Alertas a Padres / Encargados */}
+      {activeTab === 'alerts' && (
+        <ParentAlertsView
+          institutionId={currentInstitution.id}
+          institutionName={currentInstitution.name}
+          institutionLogoUrl={currentInstitution.logoUrl}
+          currentUser={currentUser}
+          teachers={[currentUser]}
+          groups={allTeacherSections}
+          subjects={mySubjects}
+          students={students}
+          assignments={userAssignments}
+          evaluationConfigs={evaluationConfigs}
+          sessions={sessions}
+          sessionDetails={sessionDetails}
+          taskGrades={taskGrades}
+          examGrades={examGrades}
+          projectGrades={projectGrades}
+          portfolioGrades={portfolioGrades}
+        />
       )}
 
       {/* Estado vacío si no hay secciones aún */}
-      {sectionsToDisplay.length === 0 && (
+      {activeTab !== 'alerts' && sectionsToDisplay.length === 0 && (
         <div className="glass-panel" style={{
           padding: '44px 32px',
           textAlign: 'center',
@@ -1102,7 +1648,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <FolderPlus size={16} color="#6366f1" />
                 1. Crear Sección
               </button>
-              <button onClick={() => { setSubjectError(null); setIsAddSubjectOpen(true); }} className="btn btn-secondary">
+              <button onClick={openCreateSubjectModal} className="btn btn-secondary">
                 <BookPlus size={16} color="#06b6d4" />
                 2. Crear Materia
               </button>
@@ -1135,19 +1681,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {isIndependent && (
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
-                    onClick={() => { setGroupError(null); setIsAddGroupOpen(true); }}
+                    onClick={openCreateGroupModal}
                     className="btn btn-secondary btn-sm"
                     style={{ fontWeight: 600 }}
                   >
                     <FolderPlus size={15} color="#4f46e5" /> + Nueva Sección
-                  </button>
-                  <button
-                    onClick={() => setIsAddNewInstModalOpen(true)}
-                    className="btn btn-secondary btn-sm"
-                    style={{ fontWeight: 600, color: '#06b6d4' }}
-                    title="Registrar otra institución educativa donde impartes clases"
-                  >
-                    <Building2 size={15} color="#06b6d4" /> + Registrar Institución
                   </button>
                   {currentUser.role === 'DEVELOPER' && (
                     <button
@@ -1280,8 +1818,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
 
             {/* Filtros de Grado / Nivel automáticos estilo Director */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '4px' }}>
                 Filtrar por nivel:
               </span>
               <button
@@ -1289,10 +1827,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 onClick={() => setSelectedGradeFilter('ALL')}
                 className={`btn btn-sm ${selectedGradeFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
                 style={{
-                  fontSize: '0.78rem',
-                  padding: '4px 14px',
+                  fontSize: '0.86rem',
+                  padding: '7px 16px',
                   borderRadius: '20px',
-                  fontWeight: selectedGradeFilter === 'ALL' ? 700 : 500,
+                  fontWeight: selectedGradeFilter === 'ALL' ? 800 : 600,
                   background: selectedGradeFilter === 'ALL' ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' : undefined
                 }}
               >
@@ -1300,7 +1838,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </button>
 
               {availableGrades.map(grade => {
-                const count = allTeacherSections.filter(g => g.grade === grade).length;
+                const count = allTeacherSections.filter(g => getEffectiveGrade(g) === grade).length;
                 const isSelected = selectedGradeFilter === grade;
 
                 return (
@@ -1310,10 +1848,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     onClick={() => setSelectedGradeFilter(isSelected ? 'ALL' : grade)}
                     className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
                     style={{
-                      fontSize: '0.78rem',
-                      padding: '4px 14px',
+                      fontSize: '0.86rem',
+                      padding: '7px 16px',
                       borderRadius: '20px',
-                      fontWeight: isSelected ? 700 : 500,
+                      fontWeight: isSelected ? 800 : 600,
                       background: isSelected ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' : undefined
                     }}
                   >
@@ -1352,265 +1890,279 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '18px' }}>
-            {sectionsToDisplay.map(grp => {
-              const grpStudents = students.filter(s => s.groupId === grp.id);
-              const grpAsgs = userAssignments.filter(a => a.groupId === grp.id);
-              const isGuia = grp.guideTeacherId === currentUser.id || grpAsgs.some(a => a.isGuia);
+              {sectionsToDisplay.map(grp => {
+                const grpStudents = students.filter(s => s.groupId === grp.id);
+                const grpAsgs = userAssignments.filter(a => a.groupId === grp.id);
+                const isGuia = grp.guideTeacherId === currentUser.id || grpAsgs.some(a => a.isGuia);
 
-              return (
-                <div
-                  key={grp.id}
-                  className="glass-panel hover-lift"
-                  style={{
-                    padding: '22px',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '16px',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease'
-                  }}
-                  onClick={() => {
-                    if (grpAsgs.length === 1) {
-                      onSelectAssignment(grpAsgs[0]);
-                    } else {
-                      setSectionModalForGrading(grp);
-                    }
-                  }}
-                >
-                  <div>
-                    {/* Top: Badges & Botones de acción rápida sobre la sección */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span className="badge" style={{
-                          background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-                          color: 'white',
-                          fontWeight: 800,
-                          fontSize: '0.88rem',
-                          padding: '4px 12px'
-                        }}>
-                          Sección {grp.sectionCode}
-                        </span>
-                        {/* Badge de Institución si pertenece a un colegio/institución específico */}
-                        {(grp.institutionName || allInstitutions.find(i => i.id === grp.institutionId)?.name) && (
-                          <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#6366f1', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <Building2 size={12} />
-                            {grp.institutionName || allInstitutions.find(i => i.id === grp.institutionId)?.name}
+                return (
+                  <div
+                    key={grp.id}
+                    className="glass-panel hover-lift"
+                    style={{
+                      padding: '22px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: '16px',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease'
+                    }}
+                    onClick={() => {
+                      if (grpAsgs.length === 1) {
+                        onSelectAssignment(grpAsgs[0]);
+                      } else {
+                        setSectionModalForGrading(grp);
+                      }
+                    }}
+                  >
+                    <div>
+                      {/* Top: Badges & Botones de acción rápida sobre la sección */}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span className="badge" style={{
+                            background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                            color: 'white',
+                            fontWeight: 800,
+                            fontSize: '0.88rem',
+                            padding: '4px 12px'
+                          }}>
+                            Sección {grp.sectionCode}
                           </span>
-                        )}
-                        <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}>
-                          Año {grp.year}
-                        </span>
-                        {isGuia && (
-                          <span className="badge" style={{ background: 'rgba(124, 58, 237, 0.15)', color: '#7c3aed', fontSize: '0.75rem' }}>
-                            Docente Guía
+                          {/* Badge de Institución si pertenece a un colegio/institución específico */}
+                          {(grp.institutionName || allInstitutions.find(i => i.id === grp.institutionId)?.name) && (
+                            <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#6366f1', fontSize: '0.74rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <Building2 size={12} />
+                              {grp.institutionName || allInstitutions.find(i => i.id === grp.institutionId)?.name}
+                            </span>
+                          )}
+                          <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}>
+                            Año {grp.year}
                           </span>
-                        )}
-                      </div>
+                          {isGuia && (
+                            <span className="badge" style={{ background: 'rgba(124, 58, 237, 0.15)', color: '#7c3aed', fontSize: '0.75rem' }}>
+                              Docente Guía
+                            </span>
+                          )}
+                        </div>
 
-                      {/* Botones de acción rápida estilo Director */}
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setReportSectionGroup(grp);
-                          }}
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '5px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '5px' }}
-                          title="Generar boletines oficiales y reporte consolidado de esta sección"
-                        >
-                          <FileText size={14} color="#6366f1" />
-                          <span>Boletines</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setStudentManagingGroupId(grp.id);
-                            setIsManageStudentsOpen(true);
-                          }}
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '5px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '5px' }}
-                          title="Gestionar nómina de estudiantes"
-                        >
-                          <Users size={14} color="#4f46e5" />
-                          <span>{grpStudents.length} Alumnos</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setStudentManagingGroupId(grp.id);
-                            setIsImportStudentsModalOpen(true);
-                          }}
-                          className="btn btn-ghost btn-sm"
-                          style={{ padding: '5px', color: '#10b981' }}
-                          title="Importar lista de estudiantes desde Excel a esta sección"
-                        >
-                          <UploadCloud size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setStudentManagingGroupId(grp.id);
-                            setIsAddStudentModalOpen(true);
-                          }}
-                          className="btn btn-ghost btn-sm"
-                          style={{ padding: '5px', color: '#4f46e5' }}
-                          title="Agregar estudiante a esta sección"
-                        >
-                          <UserPlus size={15} />
-                        </button>
-                        {isIndependent && (
+                        {/* Botones de acción rápida estilo Director */}
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDeleteGroup(grp);
+                              setReportSectionGroup(grp);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '5px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+                            title="Generar boletines oficiales y reporte consolidado de esta sección"
+                          >
+                            <FileText size={14} color="#6366f1" />
+                            <span>Boletines</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setStudentManagingGroupId(grp.id);
+                              setIsManageStudentsOpen(true);
+                            }}
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '5px 10px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '5px' }}
+                            title="Gestionar nómina de estudiantes"
+                          >
+                            <Users size={14} color="#4f46e5" />
+                            <span>{grpStudents.length} Alumnos</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setStudentManagingGroupId(grp.id);
+                              setIsImportStudentsModalOpen(true);
                             }}
                             className="btn btn-ghost btn-sm"
-                            style={{ padding: '5px', color: '#ef4444' }}
-                            title="Eliminar sección"
+                            style={{ padding: '5px', color: '#10b981' }}
+                            title="Importar lista de estudiantes desde Excel a esta sección"
                           >
-                            <Trash2 size={14} />
+                            <UploadCloud size={15} />
                           </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Section Name & Level */}
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginTop: '12px' }}>
-                      {grp.groupName || `${grp.grade}° Grado`}
-                    </h3>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      {grp.specialty || 'General / Académico'} • Año {grp.year}
-                    </div>
-
-                    {/* Chips de Materias en esta Sección */}
-                    <div style={{ marginTop: '14px' }}>
-                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Materias que impartes ({grpAsgs.length}):
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                        {grpAsgs.length === 0 ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                            Sin materias vinculadas aún
-                          </span>
-                        ) : (
-                          grpAsgs.map(a => {
-                            const sub = subjects.find(s => s.id === a.subjectId);
-                            return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setStudentManagingGroupId(grp.id);
+                              setIsAddStudentModalOpen(true);
+                            }}
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '5px', color: '#4f46e5' }}
+                            title="Agregar estudiante a esta sección"
+                          >
+                            <UserPlus size={15} />
+                          </button>
+                          {isIndependent && (
+                            <>
                               <button
-                                key={a.id}
+                                type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onSelectAssignment(a);
+                                  openEditGroupModal(grp);
                                 }}
-                                style={{
-                                  fontSize: '0.78rem',
-                                  background: 'var(--bg-surface)',
-                                  border: `1px solid ${sub?.color || '#4f46e5'}60`,
-                                  color: sub?.color || 'var(--text-main)',
-                                  padding: '4px 10px',
-                                  borderRadius: '8px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  transition: 'transform 0.15s ease'
-                                }}
-                                title={`Abrir registro de ${sub?.name}`}
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '5px', color: '#4f46e5' }}
+                                title="Editar nivel, código o datos de esta sección"
                               >
-                                <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: sub?.color || '#4f46e5' }} />
-                                {sub?.name || 'Materia'}
+                                <Edit3 size={14} />
                               </button>
-                            );
-                          })
-                        )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteGroup(grp);
+                                }}
+                                className="btn btn-ghost btn-sm"
+                                style={{ padding: '5px', color: '#ef4444' }}
+                                title="Eliminar sección"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Section Name & Level */}
+                      <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginTop: '12px' }}>
+                        {grp.groupName || `${grp.grade}° Grado`}
+                      </h3>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        {grp.specialty || 'General / Académico'} • Año {grp.year}
+                      </div>
+
+                      {/* Chips de Materias en esta Sección */}
+                      <div style={{ marginTop: '14px' }}>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          Materias que impartes ({grpAsgs.length}):
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {grpAsgs.length === 0 ? (
+                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                              Sin materias vinculadas aún
+                            </span>
+                          ) : (
+                            grpAsgs.map(a => {
+                              const sub = subjects.find(s => s.id === a.subjectId);
+                              return (
+                                <button
+                                  key={a.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSelectAssignment(a);
+                                  }}
+                                  style={{
+                                    fontSize: '0.78rem',
+                                    background: 'var(--bg-surface)',
+                                    border: `1px solid ${sub?.color || '#4f46e5'}60`,
+                                    color: sub?.color || 'var(--text-main)',
+                                    padding: '4px 10px',
+                                    borderRadius: '8px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    transition: 'transform 0.15s ease'
+                                  }}
+                                  title={`Abrir registro de ${sub?.name}`}
+                                >
+                                  <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: sub?.color || '#4f46e5' }} />
+                                  {sub?.name || 'Materia'}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Botones de Acción al pie de la Card */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    paddingTop: '12px',
-                    borderTop: '1px solid var(--border-subtle)',
-                    marginTop: 'auto'
-                  }}>
-                    {grpAsgs.length === 1 ? (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectAssignment(grpAsgs[0]);
-                        }}
-                        className="btn btn-primary"
-                        style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'space-between' }}
-                      >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <FileSpreadsheet size={15} />
-                          Calificar {subjects.find(s => s.id === grpAsgs[0].subjectId)?.name || 'Materia'}
-                        </span>
-                        <ArrowRight size={15} />
-                      </button>
-                    ) : grpAsgs.length > 1 ? (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSectionModalForGrading(grp);
-                        }}
-                        className="btn btn-primary"
-                        style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'space-between' }}
-                      >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <BookOpen size={15} />
-                          Abrir Materias a Calificar ({grpAsgs.length})
-                        </span>
-                        <ChevronRight size={15} />
-                      </button>
-                    ) : (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setAssignGroupId(grp.id);
-                          setAssignError(null);
-                          setIsAssignSubjectOpen(true);
-                        }}
-                        className="btn btn-secondary"
-                        style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'center' }}
-                      >
-                        <PlusCircle size={15} color="#4f46e5" />
-                        + Asignar Materia
-                      </button>
-                    )}
+                    {/* Botones de Acción al pie de la Card */}
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      paddingTop: '12px',
+                      borderTop: '1px solid var(--border-subtle)',
+                      marginTop: 'auto'
+                    }}>
+                      {grpAsgs.length === 1 ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectAssignment(grpAsgs[0]);
+                          }}
+                          className="btn btn-primary"
+                          style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'space-between' }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <FileSpreadsheet size={15} />
+                            Calificar {subjects.find(s => s.id === grpAsgs[0].subjectId)?.name || 'Materia'}
+                          </span>
+                          <ArrowRight size={15} />
+                        </button>
+                      ) : grpAsgs.length > 1 ? (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSectionModalForGrading(grp);
+                          }}
+                          className="btn btn-primary"
+                          style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'space-between' }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <BookOpen size={15} />
+                            Abrir Materias a Calificar ({grpAsgs.length})
+                          </span>
+                          <ChevronRight size={15} />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAssignGroupId(grp.id);
+                            setAssignError(null);
+                            setIsAssignSubjectOpen(true);
+                          }}
+                          className="btn btn-secondary"
+                          style={{ flex: 1, fontSize: '0.85rem', justifyContent: 'center' }}
+                        >
+                          <PlusCircle size={15} color="#4f46e5" />
+                          + Asignar Materia
+                        </button>
+                      )}
 
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setStudentManagingGroupId(grp.id);
-                        setIsManageStudentsOpen(true);
-                      }}
-                      className="btn btn-secondary btn-sm"
-                      title="Ver y administrar estudiantes de esta sección"
-                      style={{ padding: '8px 10px' }}
-                    >
-                      <Users size={15} color="#10b981" />
-                    </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStudentManagingGroupId(grp.id);
+                          setIsManageStudentsOpen(true);
+                        }}
+                        className="btn btn-secondary btn-sm"
+                        title="Ver y administrar estudiantes de esta sección"
+                        style={{ padding: '8px 10px' }}
+                      >
+                        <Users size={15} color="#10b981" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    )}
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* MODAL: Seleccionar Materia de la Sección para Calificar */}
       {sectionModalForGrading && (
@@ -1641,7 +2193,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
             overflow: 'hidden'
           }} onClick={e => e.stopPropagation()}>
-            
+
             {/* Modal Header */}
             <div style={{
               padding: '20px 24px',
@@ -1903,7 +2455,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Layers size={20} color="#4f46e5" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Crear Nueva Sección / Grupo</h3>
+                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                  {editingGroupId ? 'Editar Sección / Grupo' : 'Crear Nueva Sección / Grupo'}
+                </h3>
               </div>
               <button onClick={() => setIsAddGroupOpen(false)} className="btn btn-ghost btn-sm" style={{ padding: '4px' }}>
                 <X size={18} />
@@ -1971,7 +2525,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     required
                     placeholder="Ej. 7-1, 10-A, Tutoría-01"
                     value={groupSectionCode}
-                    onChange={e => setGroupSectionCode(e.target.value)}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setGroupSectionCode(val);
+                      const m = val.trim().match(/^(\d{1,2})\s*[-_.\s/]/);
+                      if (m) {
+                        const detected = Number(m[1]);
+                        if (detected >= 1 && detected <= 12) {
+                          setGroupGrade(String(detected));
+                        }
+                      }
+                    }}
                     className="input-field"
                     style={{ width: '100%', padding: '10px 14px' }}
                   />
@@ -2014,7 +2578,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </label>
                   <button
                     type="button"
-                    onClick={() => setIsAddNewInstModalOpen(true)}
+                    onClick={openCreateInstitutionModal}
                     style={{
                       background: 'transparent',
                       border: 'none',
@@ -2041,7 +2605,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="input-field"
                   style={{ width: '100%', padding: '10px 14px' }}
                 >
-                  {allInstitutions.map(inst => (
+                  {teacherLinkedInstitutions.map(inst => (
                     <option key={inst.id} value={inst.id}>
                       {inst.name} {inst.code ? `(${inst.code})` : ''}
                     </option>
@@ -2082,7 +2646,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm">
-                  Crear Sección
+                  {editingGroupId ? 'Guardar Cambios' : 'Crear Sección'}
                 </button>
               </div>
             </form>
@@ -2121,7 +2685,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <BookOpen size={20} color="#0891b2" />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>Registrar Asignatura / Materia</h3>
+                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                  {editingSubjectId ? 'Editar Asignatura / Materia' : 'Registrar Asignatura / Materia'}
+                </h3>
               </div>
               <button onClick={() => setIsAddSubjectOpen(false)} className="btn btn-ghost btn-sm" style={{ padding: '4px' }}>
                 <X size={18} />
@@ -2129,7 +2695,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-              Registra la materia que impartirás. Estará disponible en tus secciones para evaluar y llevar control de asistencia por lecciones.
+              Esta materia quedará registrada exclusivamente para{' '}
+              <strong style={{ color: 'var(--primary-600)' }}>{currentInstitution.name}</strong>.
             </p>
 
             {subjectError && (
@@ -2214,7 +2781,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm">
-                  Guardar Asignatura
+                  {editingSubjectId ? 'Guardar Cambios' : 'Guardar Asignatura'}
                 </button>
               </div>
             </form>
@@ -2329,6 +2896,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     ))}
                   </select>
                 )}
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                  3. Aula / Laboratorio (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. Aula 14, Lab. Cómputo 2..."
+                  value={assignClassroom}
+                  onChange={e => setAssignClassroom(e.target.value)}
+                  className="input-field"
+                  style={{ width: '100%', padding: '10px 14px' }}
+                />
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
@@ -2939,6 +3520,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <SectionReportModal
           reportGroup={reportSectionGroup}
           institutionName={currentInstitution?.name || 'Docente Independiente'}
+          institutionLogoUrl={currentInstitution?.logoUrl}
           currentUser={currentUser}
           students={students}
           subjects={subjects}
@@ -2948,7 +3530,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         />
       )}
 
-      {/* Modal: Registrar Nueva Institución (para Docentes con múltiples centros) */}
+      {/* Modal: Registrar o Editar Colegio / Institución (con Logo) */}
       {isAddNewInstModalOpen && (
         <div style={{
           position: 'fixed',
@@ -2967,17 +3549,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="glass-panel" style={{
             background: 'var(--bg-main)',
             border: '1px solid var(--border-subtle)',
-            borderRadius: '16px',
+            borderRadius: '18px',
             width: '100%',
-            maxWidth: '460px',
+            maxWidth: '500px',
+            maxHeight: '90vh',
+            overflowY: 'auto',
             padding: '24px',
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)'
           }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Building2 size={20} color="#6366f1" />
+                <Building2 size={20} color="#4f46e5" />
                 <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>
-                  Registrar Institución
+                  {editingInstId ? 'Editar Colegio e Identidad' : 'Registrar Colegio / Institución'}
                 </h3>
               </div>
               <button onClick={() => setIsAddNewInstModalOpen(false)} className="btn btn-ghost btn-sm" style={{ padding: '4px' }}>
@@ -2986,18 +3570,83 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
 
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '16px' }}>
-              Agrega el nombre del colegio, escuela o centro educativo donde también impartes lecciones para asociar tus secciones.
+              Configura el nombre y logo del centro educativo. Aparecerán en el desplegable de inicio y en tus reportes.
             </p>
 
             <form onSubmit={handleAddNewInstitution} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Subida de Logo de la Institución */}
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '14px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)'
+              }}>
+                <div style={{
+                  width: '58px',
+                  height: '58px',
+                  borderRadius: '14px',
+                  background: newInstLogoUrl ? 'var(--bg-card)' : 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                  border: '1.5px solid var(--border-subtle)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  color: 'white',
+                  flexShrink: 0
+                }}>
+                  {newInstLogoUrl ? (
+                    <img src={newInstLogoUrl} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <ImageIcon size={24} />
+                  )}
+                </div>
+
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 800, marginBottom: '4px' }}>
+                    Logotipo de la Institución
+                  </div>
+                  <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                    PNG o JPG (máx. 2 MB). Se mostrará en el desplegable de inicio.
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <label
+                      className="btn btn-secondary btn-sm"
+                      style={{ cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700 }}
+                    >
+                      <UploadCloud size={13} color="#4f46e5" />
+                      <span>{newInstLogoUrl ? 'Cambiar Logo' : 'Subir Logo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleInstLogoFileUpload}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                    {newInstLogoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewInstLogoUrl('')}
+                        className="btn btn-ghost btn-sm"
+                        style={{ fontSize: '0.75rem', color: '#ef4444' }}
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
-                  Nombre de la Institución *
+                  Nombre del Colegio / Institución *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej. CTP Sabanilla, Liceo Los Ángeles, Tutorías Centro"
+                  placeholder="Ej. CTP Sabanilla, Liceo de Poás, Escuela Central"
                   value={newInstName}
                   onChange={e => setNewInstName(e.target.value)}
                   className="input-field"
@@ -3008,7 +3657,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Código (Opcional)
+                    Código / Siglas (Opcional)
                   </label>
                   <input
                     type="text"
@@ -3038,12 +3687,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Circuito Escolar (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Circuito 04"
+                    value={newInstCircuit}
+                    onChange={e => setNewInstCircuit(e.target.value)}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+                    Dirección Regional (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Alajuela"
+                    value={newInstRegional}
+                    onChange={e => setNewInstRegional(e.target.value)}
+                    className="input-field"
+                    style={{ width: '100%', padding: '10px 14px' }}
+                  />
+                </div>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
                 <button type="button" onClick={() => setIsAddNewInstModalOpen(false)} className="btn btn-secondary btn-sm">
                   Cancelar
                 </button>
                 <button type="submit" className="btn btn-primary btn-sm">
-                  Guardar Institución
+                  {editingInstId ? 'Guardar Cambios' : 'Guardar Colegio'}
                 </button>
               </div>
             </form>
