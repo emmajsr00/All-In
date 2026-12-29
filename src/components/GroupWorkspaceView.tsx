@@ -37,7 +37,8 @@ import {
   LayoutGrid,
   Table2,
   Layers,
-  Scale
+  Scale,
+  BellRing
 } from 'lucide-react';
 import type {
   Group,
@@ -76,6 +77,7 @@ import { formatDateDMY } from '../utils/dateUtils';
 import { db } from '../db';
 import { IS_DEMO_MODE } from '../lib/appMode';
 import { appConfirm, notifyToast } from '../lib/uiNotify';
+import { countActiveAlertRules, mergeAlertRules } from '../utils/alertEngine';
 import { downloadElementAsPDF, printElement } from '../utils/pdfExport';
 import { PeriodDatesModal } from './PeriodDatesModal';
 import { AddStudentModal } from './AddStudentModal';
@@ -116,6 +118,8 @@ interface GroupWorkspaceViewProps {
     classroom?: string;
   } | null;
   suggestedLessonsCount?: number;
+  groupPendingAlertsCount?: number;
+  onOpenGroupAlerts?: () => void;
   onSwitchToAssignment?: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
   onBackToDashboard: () => void;
   onOpenRubricsConfig: () => void;
@@ -154,6 +158,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   portfolioGrades,
   liveScheduledClass,
   suggestedLessonsCount,
+  groupPendingAlertsCount = 0,
+  onOpenGroupAlerts,
   onSwitchToAssignment,
   onBackToDashboard,
   onOpenRubricsConfig,
@@ -1437,12 +1443,17 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         const pProjects = nextProjDefs.filter(p => (p.periodId || 'I_PERIODO') === pId);
 
         students.forEach((st, idx) => {
-          const isStruggling = idx % 6 === 4; // ~16% con rendimiento bajo realista
+          // En Modo Demo garantizamos que el primer estudiante (idx === 0) acumule ausencias,
+          // cotidiano bajo, tarea sin entregar y prueba baja para disparar alertas reales de demostración.
+          const isDemoAlertCase = idx === 0;
+          const isStruggling = isDemoAlertCase || idx % 6 === 4; // ~16% con rendimiento bajo realista
 
           sessionsToFill.forEach((sess, sIdx) => {
             const roll = Math.random();
             const att: SessionStudentDetail['attendance'] =
-              isStruggling && sIdx === 1
+              isDemoAlertCase && (sIdx === 0 || sIdx === 1)
+                ? 'UNEXCUSED_ABSENCE'
+                : isStruggling && sIdx === 1
                 ? 'UNEXCUSED_ABSENCE'
                 : roll < 0.06
                 ? 'UNEXCUSED_ABSENCE'
@@ -1452,6 +1463,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             const cot: 0 | 1 | 2 | 3 =
               att === 'UNEXCUSED_ABSENCE'
                 ? 0
+                : isDemoAlertCase
+                ? 1
                 : isStruggling
                 ? (Math.random() < 0.55 ? 1 : 2)
                 : (Math.random() < 0.28 ? 2 : 3);
@@ -1465,8 +1478,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             });
           });
 
-          pTasks.forEach(tDef => {
-            const f = randFactor(isStruggling);
+          pTasks.forEach((tDef, tIdx) => {
+            const isMissingDemo = isDemoAlertCase && tIdx === 0;
+            const f = isMissingDemo ? 0 : randFactor(isStruggling);
             const totalPts = tDef.totalPoints || 20;
             const pct = Number((tDef.percentage * f).toFixed(2));
             const pts = Number((totalPts * f).toFixed(1));
@@ -1482,8 +1496,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
             });
           });
 
-          pExams.forEach(eDef => {
-            const f = randFactor(isStruggling);
+          pExams.forEach((eDef, eIdx) => {
+            const f = isDemoAlertCase && eIdx === 0 ? 0.54 : randFactor(isStruggling);
             const totalPts = eDef.totalPoints || 50;
             const pct = Number((eDef.percentage * f).toFixed(2));
             const pts = Number((totalPts * f).toFixed(1));
@@ -1562,6 +1576,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       if (newExams.length > 0) await db.examGrades.bulkPut(newExams);
       if (newProjects.length > 0) await db.projectGrades.bulkPut(newProjects);
       if (newPortfolios.length > 0) await db.portfolioGrades.bulkPut(newPortfolios);
+
+      // En Modo Demo, si la institución aún no tenía reglas de alertas activadas, activamos reglas de muestra
+      // para que al presionar el dado se dispare de inmediato al menos una alerta visible para probar el flujo.
+      if (group.institutionId) {
+        const inst = await db.institutions.get(group.institutionId);
+        if (inst) {
+          const currentRules = mergeAlertRules(inst.alertRules, inst.email || '');
+          if (countActiveAlertRules(currentRules) === 0) {
+            await db.institutions.update(inst.id, {
+              alertRules: {
+                ...currentRules,
+                absences: { ...currentRules.absences, enabled: true, minUnexcused: 2 },
+                lowCotidiano: { ...currentRules.lowCotidiano, enabled: true, maxLevel: 1, minLowCount: 3 },
+                missingTasks: { ...currentRules.missingTasks, enabled: true, minMissingCount: 1 },
+                lowExams: { ...currentRules.lowExams, enabled: true, mode: 'BELOW_MIN', minScore100: 65 },
+                lowAverage: { ...currentRules.lowAverage, enabled: true, minGrade: 70, requireExamAndTask: true, scope: 'BOTH' },
+                dismissedSignals: {}
+              }
+            });
+          }
+        }
+      }
 
       onDataChanged();
       notifyToast(`Se generaron notas, asistencias y cotidiano de prueba en I y II Periodo para ${students.length} estudiantes.`, 'success', 'Notas Demo Generadas');
@@ -1879,6 +1915,45 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {onOpenGroupAlerts && (
+            <button
+              onClick={onOpenGroupAlerts}
+              className="btn btn-secondary btn-sm"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                borderColor: groupPendingAlertsCount > 0 ? 'rgba(239, 68, 68, 0.5)' : undefined,
+                background: groupPendingAlertsCount > 0 ? 'rgba(239, 68, 68, 0.1)' : undefined,
+                color: groupPendingAlertsCount > 0 ? '#ef4444' : undefined,
+                fontWeight: groupPendingAlertsCount > 0 ? 800 : 700
+              }}
+              title={`Abrir Alertas a Padres filtradas para la Sección ${group.sectionCode}`}
+            >
+              <BellRing size={14} color={groupPendingAlertsCount > 0 ? '#ef4444' : '#f59e0b'} />
+              Alertas Secc. {group.sectionCode}
+              {groupPendingAlertsCount > 0 && (
+                <span
+                  style={{
+                    minWidth: '18px',
+                    height: '18px',
+                    padding: '0 5px',
+                    borderRadius: '999px',
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    lineHeight: 1
+                  }}
+                >
+                  {groupPendingAlertsCount > 99 ? '99+' : groupPendingAlertsCount}
+                </span>
+              )}
+            </button>
+          )}
           <button onClick={onOpenRubricsConfig} className="btn btn-secondary btn-sm" title="Personalizar porcentajes y rubros evaluativos">
             <SlidersHorizontal size={14} color="#6366f1" />
             Configurar Rubros

@@ -80,6 +80,7 @@ interface DashboardProps {
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
   activeTab?: 'overview' | 'sections' | 'schedule' | 'alerts' | 'independent';
+  initialAlertsGroupId?: string;
   onSelectTab?: (tab: 'overview' | 'sections' | 'schedule' | 'alerts' | 'independent') => void;
   onSelectAssignment: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
   onOpenRubricsConfig: (assignment: TeacherAssignment) => void;
@@ -106,6 +107,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   projectGrades = [],
   portfolioGrades = [],
   activeTab = 'overview',
+  initialAlertsGroupId,
   onSelectTab,
   onSelectAssignment,
   onOpenRubricsConfig,
@@ -1693,6 +1695,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           examGrades={examGrades}
           projectGrades={projectGrades}
           portfolioGrades={portfolioGrades}
+          initialGroupFilterId={initialAlertsGroupId}
           onDataChanged={onDataChanged}
         />
       )}

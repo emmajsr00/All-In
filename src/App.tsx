@@ -132,6 +132,7 @@ export const App: React.FC = () => {
   // Modal states
   const [rubricsConfigAssignment, setRubricsConfigAssignment] = useState<TeacherAssignment | null>(null);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [alertsInitialGroupId, setAlertsInitialGroupId] = useState<string>('ALL');
 
   // Initialize DB and load data
   const loadAppData = async () => {
@@ -703,6 +704,7 @@ export const App: React.FC = () => {
           currentInstitution={currentInstitution}
           activeTab={teacherActiveTab}
           onSelectTab={(tab) => {
+            setAlertsInitialGroupId('ALL');
             setTeacherActiveTab(tab);
             setIsMobileDrawerOpen(false);
             if (tab === 'schedule') {
@@ -750,6 +752,7 @@ export const App: React.FC = () => {
           allInstitutions={userAllowedInstitutions}
           directorActiveTab={directorActiveTab}
           onSelectDirectorTab={(tab) => {
+            setAlertsInitialGroupId('ALL');
             setDirectorActiveTab(tab);
             setIsMobileDrawerOpen(false);
           }}
@@ -968,6 +971,15 @@ export const App: React.FC = () => {
             const effectiveSuggestedLessons =
               suggestedLessonsCount ?? autoTodayBlockForSelected?.lessonsCount;
 
+            const selectedGroupPendingAlertsCount =
+              livePendingAlertsInfo.suggested.filter(a => a.group.id === selectedAssignment.groupId).length +
+              parentAlerts.filter(
+                a =>
+                  a.institutionId === currentInstitution.id &&
+                  a.groupId === selectedAssignment.groupId &&
+                  a.status === 'PENDING'
+              ).length;
+
             return (
               /* VISTA 2: Calificaciones Grupales / Workspace del Grupo */
               <GroupWorkspaceView
@@ -988,6 +1000,17 @@ export const App: React.FC = () => {
                 portfolioGrades={portfolioGrades.filter(p => p.assignmentId === selectedAssignment.id)}
                 liveScheduledClass={liveScheduledClass}
                 suggestedLessonsCount={effectiveSuggestedLessons}
+                groupPendingAlertsCount={selectedGroupPendingAlertsCount}
+                onOpenGroupAlerts={() => {
+                  setAlertsInitialGroupId(selectedAssignment.groupId);
+                  handleSelectAssignment(null);
+                  if (currentUser.role === 'TEACHER') {
+                    setTeacherActiveTab('alerts');
+                  } else {
+                    setIsDeveloperPanelActive(false);
+                    setDirectorActiveTab('ALERTS');
+                  }
+                }}
                 onSwitchToAssignment={(asg, lecCount) => handleSelectAssignment(asg, lecCount)}
                 onBackToDashboard={() => handleSelectAssignment(null)}
                 onOpenRubricsConfig={() => setRubricsConfigAssignment(selectedAssignment)}
@@ -1016,6 +1039,7 @@ export const App: React.FC = () => {
               projectGrades={projectGrades}
               portfolioGrades={portfolioGrades}
               activeTab={directorActiveTab}
+              initialAlertsGroupId={alertsInitialGroupId}
               onChangeTab={setDirectorActiveTab}
               openManageInstTrigger={manageInstitutionTrigger}
               onOpenGroupGradebook={(asg) => handleSelectAssignment(asg)}
@@ -1059,6 +1083,7 @@ export const App: React.FC = () => {
               projectGrades={projectGrades}
               portfolioGrades={portfolioGrades}
               activeTab={teacherActiveTab}
+              initialAlertsGroupId={alertsInitialGroupId}
               onSelectTab={(tab) => {
                 setTeacherActiveTab(tab);
                 if (tab === 'schedule') {

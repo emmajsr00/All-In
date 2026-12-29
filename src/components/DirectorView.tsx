@@ -93,6 +93,7 @@ interface DirectorViewProps {
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
   activeTab?: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS';
+  initialAlertsGroupId?: string;
   onChangeTab?: (tab: 'ACADEMIC' | 'SUPERVISION' | 'STAFF' | 'SCHEDULES' | 'STUDENTS_REGISTRY' | 'ALERTS') => void;
   openManageInstTrigger?: number;
   onOpenGroupGradebook: (assignment: TeacherAssignment) => void;
@@ -119,6 +120,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
   projectGrades = [],
   portfolioGrades = [],
   activeTab: controlledTab,
+  initialAlertsGroupId,
   onChangeTab,
   openManageInstTrigger = 0,
   onOpenGroupGradebook,
@@ -2632,6 +2634,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           examGrades={examGrades}
           projectGrades={projectGrades}
           portfolioGrades={portfolioGrades}
+          initialGroupFilterId={initialAlertsGroupId}
           onDataChanged={onDataChanged}
         />
       )}

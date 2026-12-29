@@ -81,6 +81,7 @@ interface ParentAlertsViewProps {
   examGrades?: ExamGrade[];
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
+  initialGroupFilterId?: string;
   onDataChanged?: () => void;
 }
 
@@ -176,6 +177,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   examGrades = [],
   projectGrades = [],
   portfolioGrades = [],
+  initialGroupFilterId,
   onDataChanged
 }) => {
   const [alerts, setAlerts] = useState<ParentAlert[]>([]);
@@ -188,7 +190,13 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<ParentAlertCategory | 'ALL'>('ALL');
   const [filterStatus, setFilterStatus] = useState<ParentAlertStatus | 'ALL'>('ALL');
-  const [filterGroupId, setFilterGroupId] = useState<string>('ALL');
+  const [filterGroupId, setFilterGroupId] = useState<string>(initialGroupFilterId || 'ALL');
+
+  useEffect(() => {
+    if (initialGroupFilterId) {
+      setFilterGroupId(initialGroupFilterId);
+    }
+  }, [initialGroupFilterId]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Modal Crear / Enviar Alerta
@@ -694,6 +702,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         sentAt: new Date().toISOString()
       });
       await loadData();
+      if (onDataChanged) onDataChanged();
     }
   };
 
@@ -766,6 +775,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         sentAt: new Date().toISOString()
       });
       await loadData();
+      if (onDataChanged) onDataChanged();
       notifyToast(
         `Correo enviado a ${to}${savedCc ? ` (con copia CC a ${savedCc})` : ''}.`,
         'success',
@@ -831,12 +841,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       acknowledgedAt: new Date().toISOString()
     });
     await loadData();
+    if (onDataChanged) onDataChanged();
   };
 
   const handleDeleteAlert = async (id: string) => {
     if (!(await appConfirm('¿Eliminar esta alerta del historial?', { title: 'Eliminar alerta', confirmLabel: 'Eliminar', variant: 'danger' }))) return;
     await db.parentAlerts.delete(id);
     await loadData();
+    if (onDataChanged) onDataChanged();
   };
 
   const handleCopyAlert = (alertItem: ParentAlert) => {
@@ -1119,6 +1131,97 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                   <option value="ACKNOWLEDGED">Confirmadas</option>
                 </select>
               )}
+            </div>
+          )}
+
+          {/* Barra rápida por Sección con contador individual de alertas (evita desorden con muchos grupos) */}
+          {activeSubTab !== 'RULES' && groups.length > 1 && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              overflowX: 'auto',
+              paddingBottom: '2px',
+              WebkitOverflowScrolling: 'touch'
+            }}>
+              {(() => {
+                const totalForTab = activeSubTab === 'SUGGESTED' ? suggestedAlerts.length : alerts.length;
+                const sortedGroups = [...groups].sort((a, b) => {
+                  const aG = a.guideTeacherId === currentUser.id ? 0 : 1;
+                  const bG = b.guideTeacherId === currentUser.id ? 0 : 1;
+                  if (aG !== bG) return aG - bG;
+                  return a.sectionCode.localeCompare(b.sectionCode, 'es', { numeric: true });
+                });
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setFilterGroupId('ALL')}
+                      style={{
+                        flexShrink: 0,
+                        padding: '6px 12px',
+                        borderRadius: '999px',
+                        border: filterGroupId === 'ALL' ? '1.5px solid #4f46e5' : '1px solid var(--border-subtle)',
+                        background: filterGroupId === 'ALL' ? '#4f46e5' : 'var(--bg-surface)',
+                        color: filterGroupId === 'ALL' ? '#ffffff' : 'var(--text-main)',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Todas ({totalForTab})
+                    </button>
+                    {sortedGroups.map(g => {
+                      const cnt = activeSubTab === 'SUGGESTED'
+                        ? suggestedAlerts.filter(s => s.group.id === g.id).length
+                        : alerts.filter(a => a.groupId === g.id).length;
+                      const isActive = filterGroupId === g.id;
+                      const isGuide = g.guideTeacherId === currentUser.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setFilterGroupId(g.id)}
+                          style={{
+                            flexShrink: 0,
+                            padding: '6px 12px',
+                            borderRadius: '999px',
+                            border: isActive
+                              ? '1.5px solid #4f46e5'
+                              : cnt > 0
+                                ? '1px solid rgba(239, 68, 68, 0.35)'
+                                : '1px solid var(--border-subtle)',
+                            background: isActive ? '#4f46e5' : cnt > 0 ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-surface)',
+                            color: isActive ? '#ffffff' : 'var(--text-main)',
+                            fontSize: '0.76rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px'
+                          }}
+                        >
+                          <span>{isGuide ? '⭐ ' : ''}Secc. {g.sectionCode}</span>
+                          <span style={{
+                            padding: '1px 6px',
+                            borderRadius: '999px',
+                            fontSize: '0.68rem',
+                            fontWeight: 900,
+                            background: isActive
+                              ? 'rgba(255,255,255,0.22)'
+                              : cnt > 0
+                                ? '#ef4444'
+                                : 'var(--bg-card-solid)',
+                            color: isActive || cnt > 0 ? '#ffffff' : 'var(--text-muted)'
+                          }}>
+                            {cnt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -1696,179 +1799,229 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
               </p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '14px' }}>
-              {filteredSuggested.map(item => {
-                const cat = CATEGORY_META[item.category];
-                const pri = PRIORITY_META[item.priority];
-                return (
-                  <div
-                    key={item.id}
-                    className="glass-panel hover-lift"
-                    style={{
-                      padding: '18px 20px',
-                      borderRadius: '14px',
-                      border: '1px solid var(--border-subtle)',
-                      borderLeft: `4px solid ${cat.color}`,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span className="badge" style={{ background: cat.bg, color: cat.color, fontWeight: 800 }}>
-                          {cat.icon} {cat.label}
-                        </span>
-                        <span className="badge" style={{ background: pri.bg, color: pri.color, fontWeight: 700 }}>
-                          Prioridad {pri.label}
-                        </span>
-                      </div>
-                      <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 800 }}>
-                        Secc. {item.group.sectionCode}
-                      </span>
-                    </div>
+            (() => {
+              // Agrupar visualmente por sección para mantener todo ordenado aunque el docente tenga muchos grupos
+              const groupedBySection = new Map<string, { group: Group; items: SuggestedAlertItem[] }>();
+              filteredSuggested.forEach(item => {
+                const entry = groupedBySection.get(item.group.id) || { group: item.group, items: [] };
+                entry.items.push(item);
+                groupedBySection.set(item.group.id, entry);
+              });
+              const sectionBuckets = Array.from(groupedBySection.values()).sort((a, b) => {
+                const aG = a.group.guideTeacherId === currentUser.id ? 0 : 1;
+                const bG = b.group.guideTeacherId === currentUser.id ? 0 : 1;
+                if (aG !== bG) return aG - bG;
+                return a.group.sectionCode.localeCompare(b.group.sectionCode, 'es', { numeric: true });
+              });
 
-                    <div>
-                      <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-main)' }}>
-                        {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
-                      </div>
-                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: cat.color, marginTop: '3px', lineHeight: 1.35 }}>
-                        {item.reasonBadge}{item.subject ? ` • ${item.subject.name}` : ''}
-                      </div>
-                    </div>
-
-                    {/* Datos del Encargado */}
-                    <div style={{
-                      background: 'var(--bg-surface)',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      fontSize: '0.78rem',
-                      color: 'var(--text-muted)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px'
-                    }}>
-                      <div>
-                        <strong style={{ color: 'var(--text-main)' }}>Encargado:</strong>{' '}
-                        {item.student.guardianName || 'Sin registrar'}
-                        {item.student.guardianRelation ? ` (${item.student.guardianRelation})` : ''}
-                      </div>
-                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                        <span>📞 {item.student.parentContact || 'Sin teléfono'}</span>
-                        <span>✉️ {item.student.guardianEmail || 'Sin correo'}</span>
-                      </div>
-                      {item.teacherEmail && (
-                        <div style={{ fontSize: '0.73rem', color: '#4f46e5', fontWeight: 700, marginTop: '2px' }}>
-                          📤 De (Docente): {item.teacherEmail}
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {sectionBuckets.map(bucket => (
+                    <div key={bucket.group.id} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 14px',
+                        borderRadius: '10px',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        gap: '8px',
+                        flexWrap: 'wrap'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 900, fontSize: '0.9rem' }}>
+                          <span className="badge" style={{ background: '#4f46e5', color: '#ffffff' }}>
+                            Sección {bucket.group.sectionCode}
+                          </span>
+                          {bucket.group.guideTeacherId === currentUser.id && (
+                            <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#b45309' }}>
+                              ⭐ Tu Sección Guía
+                            </span>
+                          )}
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                            {bucket.items.length} {bucket.items.length === 1 ? 'alerta pendiente' : 'alertas pendientes'}
+                          </span>
                         </div>
-                      )}
-                      {effectiveAdminCcEmail && (
-                        <div style={{ fontSize: '0.73rem', color: '#0369a1', fontWeight: 700 }}>
-                          📋 Copia CC (Admin/Inst.): {effectiveAdminCcEmail}
-                        </div>
-                      )}
-                      {(() => {
-                        const guideInfo = getCombinedCcForGroup(item.group.id);
-                        return guideInfo.guideCc ? (
-                          <div style={{ fontSize: '0.73rem', color: '#b45309', fontWeight: 700 }}>
-                            ⭐ Copia CC (Docente Guía • {guideInfo.guideTeacher?.name}): {guideInfo.guideCc}
-                          </div>
-                        ) : null;
-                      })()}
-                    </div>
+                      </div>
 
-                    <div style={{ marginTop: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      {alertRules.channels?.whatsappEnabled !== false && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickSendSuggested(item, 'WHATSAPP')}
-                          className="btn btn-sm"
-                          style={{
-                            flex: 1,
-                            background: 'linear-gradient(135deg, #16a34a, #15803d)',
-                            color: '#ffffff',
-                            border: 'none',
-                            fontWeight: 800,
-                            justifyContent: 'center'
-                          }}
-                          title="Guardar y enviar directo por WhatsApp"
-                        >
-                          <MessageCircle size={14} />
-                          <span>WhatsApp</span>
-                        </button>
-                      )}
-                      {alertRules.channels?.emailEnabled !== false && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickSendSuggested(item, 'EMAIL')}
-                          className="btn btn-sm btn-primary"
-                          style={{ flex: 1, fontWeight: 800, justifyContent: 'center' }}
-                          title="Guardar y enviar directo por Correo Electrónico"
-                        >
-                          <Mail size={14} />
-                          <span>Correo</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const guideInfo = getCombinedCcForGroup(item.group.id);
-                          setPreviewPayload({
-                            data: {
-                              institutionName,
-                              institutionLogoUrl,
-                              studentName: `${item.student.firstLastName} ${item.student.secondLastName} ${item.student.firstName}`.trim(),
-                              sectionCode: item.group.sectionCode,
-                              subjectName: item.subject?.name,
-                              teacherName: item.teacherName || currentUser.name,
-                              senderEmail: item.teacherEmail || currentUser.email,
-                              guardianName: item.student.guardianName,
-                              guardianContact: item.student.parentContact,
-                              guardianEmail: item.student.guardianEmail,
-                              ccEmail: guideInfo.ccJoined || effectiveAdminCcEmail,
-                              guideTeacherName: guideInfo.guideTeacher?.name,
-                              guideTeacherEmail: guideInfo.guideCc || undefined,
-                              category: item.category,
-                              priority: item.priority,
-                              title: item.title,
-                              message: item.suggestedMessage,
-                              countryCode: alertRules.channels?.countryCode || '506'
-                            },
-                            onSendEmail: async () => { await handleQuickSendSuggested(item, 'EMAIL'); },
-                            onSendWhatsApp: async () => { await handleQuickSendSuggested(item, 'WHATSAPP'); }
-                          });
-                        }}
-                        className="btn btn-secondary btn-sm"
-                        style={{ fontWeight: 700, justifyContent: 'center', color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
-                        title="Ver exactamente cómo le llega este aviso al padre por Correo y WhatsApp"
-                      >
-                        <Eye size={14} />
-                        <span>Ver cómo llega</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openNewAlertModal(item)}
-                        className="btn btn-secondary btn-sm"
-                        style={{ fontWeight: 700, justifyContent: 'center' }}
-                        title="Revisar y personalizar el mensaje antes de enviar"
-                      >
-                        <Send size={14} />
-                        <span>Editar</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void markSuggestedSignalHandled(item.id, item.signature, true)}
-                        className="btn btn-ghost btn-sm"
-                        style={{ color: '#ef4444', padding: '6px 8px' }}
-                        title="Eliminar esta alerta (si vuelve a registrar otra ausencia o cambio mañana, volverá a generarse)"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '14px' }}>
+                        {bucket.items.map(item => {
+                          const cat = CATEGORY_META[item.category];
+                          const pri = PRIORITY_META[item.priority];
+                          return (
+                            <div
+                              key={item.id}
+                              className="glass-panel hover-lift"
+                              style={{
+                                padding: '18px 20px',
+                                borderRadius: '14px',
+                                border: '1px solid var(--border-subtle)',
+                                borderLeft: `4px solid ${cat.color}`,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '12px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <span className="badge" style={{ background: cat.bg, color: cat.color, fontWeight: 800 }}>
+                                    {cat.icon} {cat.label}
+                                  </span>
+                                  <span className="badge" style={{ background: pri.bg, color: pri.color, fontWeight: 700 }}>
+                                    Prioridad {pri.label}
+                                  </span>
+                                </div>
+                                <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 800 }}>
+                                  Secc. {item.group.sectionCode}
+                                </span>
+                              </div>
+
+                              <div>
+                                <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-main)' }}>
+                                  {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
+                                </div>
+                                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: cat.color, marginTop: '3px', lineHeight: 1.35 }}>
+                                  {item.reasonBadge}{item.subject ? ` • ${item.subject.name}` : ''}
+                                </div>
+                              </div>
+
+                              {/* Datos del Encargado */}
+                              <div style={{
+                                background: 'var(--bg-surface)',
+                                padding: '10px 12px',
+                                borderRadius: '10px',
+                                fontSize: '0.78rem',
+                                color: 'var(--text-muted)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '4px'
+                              }}>
+                                <div>
+                                  <strong style={{ color: 'var(--text-main)' }}>Encargado:</strong>{' '}
+                                  {item.student.guardianName || 'Sin registrar'}
+                                  {item.student.guardianRelation ? ` (${item.student.guardianRelation})` : ''}
+                                </div>
+                                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                  <span>📞 {item.student.parentContact || 'Sin teléfono'}</span>
+                                  <span>✉️ {item.student.guardianEmail || 'Sin correo'}</span>
+                                </div>
+                                {item.teacherEmail && (
+                                  <div style={{ fontSize: '0.73rem', color: '#4f46e5', fontWeight: 700, marginTop: '2px' }}>
+                                    📤 De (Docente): {item.teacherEmail}
+                                  </div>
+                                )}
+                                {effectiveAdminCcEmail && (
+                                  <div style={{ fontSize: '0.73rem', color: '#0369a1', fontWeight: 700 }}>
+                                    📋 Copia CC (Admin/Inst.): {effectiveAdminCcEmail}
+                                  </div>
+                                )}
+                                {(() => {
+                                  const guideInfo = getCombinedCcForGroup(item.group.id);
+                                  return guideInfo.guideCc ? (
+                                    <div style={{ fontSize: '0.73rem', color: '#b45309', fontWeight: 700 }}>
+                                      ⭐ Copia CC (Docente Guía • {guideInfo.guideTeacher?.name}): {guideInfo.guideCc}
+                                    </div>
+                                  ) : null;
+                                })()}
+                              </div>
+
+                              <div style={{ marginTop: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                {alertRules.channels?.whatsappEnabled !== false && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickSendSuggested(item, 'WHATSAPP')}
+                                    className="btn btn-sm"
+                                    style={{
+                                      flex: 1,
+                                      background: 'linear-gradient(135deg, #16a34a, #15803d)',
+                                      color: '#ffffff',
+                                      border: 'none',
+                                      fontWeight: 800,
+                                      justifyContent: 'center'
+                                    }}
+                                    title="Guardar y enviar directo por WhatsApp"
+                                  >
+                                    <MessageCircle size={14} />
+                                    <span>WhatsApp</span>
+                                  </button>
+                                )}
+                                {alertRules.channels?.emailEnabled !== false && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickSendSuggested(item, 'EMAIL')}
+                                    className="btn btn-sm btn-primary"
+                                    style={{ flex: 1, fontWeight: 800, justifyContent: 'center' }}
+                                    title="Guardar y enviar directo por Correo Electrónico"
+                                  >
+                                    <Mail size={14} />
+                                    <span>Correo</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const guideInfo = getCombinedCcForGroup(item.group.id);
+                                    setPreviewPayload({
+                                      data: {
+                                        institutionName,
+                                        institutionLogoUrl,
+                                        studentName: `${item.student.firstLastName} ${item.student.secondLastName} ${item.student.firstName}`.trim(),
+                                        sectionCode: item.group.sectionCode,
+                                        subjectName: item.subject?.name,
+                                        teacherName: item.teacherName || currentUser.name,
+                                        senderEmail: item.teacherEmail || currentUser.email,
+                                        guardianName: item.student.guardianName,
+                                        guardianContact: item.student.parentContact,
+                                        guardianEmail: item.student.guardianEmail,
+                                        ccEmail: guideInfo.ccJoined || effectiveAdminCcEmail,
+                                        guideTeacherName: guideInfo.guideTeacher?.name,
+                                        guideTeacherEmail: guideInfo.guideCc || undefined,
+                                        category: item.category,
+                                        priority: item.priority,
+                                        title: item.title,
+                                        message: item.suggestedMessage,
+                                        countryCode: alertRules.channels?.countryCode || '506'
+                                      },
+                                      onSendEmail: async () => { await handleQuickSendSuggested(item, 'EMAIL'); },
+                                      onSendWhatsApp: async () => { await handleQuickSendSuggested(item, 'WHATSAPP'); }
+                                    });
+                                  }}
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ fontWeight: 700, justifyContent: 'center', color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
+                                  title="Ver exactamente cómo le llega este aviso al padre por Correo y WhatsApp"
+                                >
+                                  <Eye size={14} />
+                                  <span>Ver cómo llega</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openNewAlertModal(item)}
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ fontWeight: 700, justifyContent: 'center' }}
+                                  title="Revisar y personalizar el mensaje antes de enviar"
+                                >
+                                  <Send size={14} />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void markSuggestedSignalHandled(item.id, item.signature, true)}
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ color: '#ef4444', padding: '6px 8px' }}
+                                  title="Eliminar esta alerta (si vuelve a registrar otra ausencia o cambio mañana, volverá a generarse)"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  ))}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
