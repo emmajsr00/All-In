@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { Institution, User, Group, Student, UserRole, InstitutionType, MembershipPlan, MembershipStatus } from '../types';
 import { db } from '../db';
+import { appConfirm } from '../lib/uiNotify';
 import { queryCostaRicaId } from '../utils/crIdentification';
 import { DeveloperAuditConsole } from './DeveloperAuditConsole';
 
@@ -282,7 +283,7 @@ export const DeveloperView: React.FC<DeveloperViewProps> = ({
   };
 
   const handleDeleteUser = async (userToDelete: User) => {
-    if (confirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario ${userToDelete.name} (${userToDelete.email})?`)) {
+    if (await appConfirm(`¿Estás seguro de que deseas eliminar permanentemente al usuario ${userToDelete.name} (${userToDelete.email})?`, { title: 'Eliminar usuario', confirmLabel: 'Eliminar', variant: 'danger' })) {
       await db.users.delete(userToDelete.id);
       onDataChanged();
     }

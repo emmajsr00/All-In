@@ -48,6 +48,7 @@ import type {
   ParentAlertAutoRules
 } from '../types';
 import { db } from '../db';
+import { appConfirm } from '../lib/uiNotify';
 import { computeMEPStudentGrades } from '../utils/gradeCalculations';
 import { printElement } from '../utils/pdfExport';
 import { formatDateDMY } from '../utils/dateUtils';
@@ -859,8 +860,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     const adminCc = (alertItem.ccEmail || effectiveAdminCcEmail || '').trim();
 
     if (!adminCc) {
-      const goConfig = window.confirm(
-        'Aún no has configurado el correo administrativo o institucional que irá siempre en copia (CC).\n\n¿Deseás configurarlo ahora en "Canales de Envío"?'
+      const goConfig = await appConfirm(
+        'Aún no has configurado el correo administrativo o institucional que irá siempre en copia (CC).\n\n¿Deseás configurarlo ahora en "Canales de Envío"?',
+        { title: 'Correo en copia (CC) pendiente', confirmLabel: 'Ir a configurar', cancelLabel: 'Enviar sin CC', variant: 'warning' }
       );
       if (goConfig) {
         setActiveSubTab('RULES');
@@ -938,7 +940,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   };
 
   const handleDeleteAlert = async (id: string) => {
-    if (!window.confirm('¿Eliminar esta alerta del historial?')) return;
+    if (!(await appConfirm('¿Eliminar esta alerta del historial?', { title: 'Eliminar alerta', confirmLabel: 'Eliminar', variant: 'danger' }))) return;
     await db.parentAlerts.delete(id);
     await loadData();
   };

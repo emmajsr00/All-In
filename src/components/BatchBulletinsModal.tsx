@@ -323,8 +323,8 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
                 {isExporting
                   ? `Generando PDF ${exportProgress}`
                   : activeStudents.length === 1
-                  ? 'Descargar 1 Boletín'
-                  : `Descargar ${activeStudents.length} Boletines`}
+                    ? 'Descargar 1 Boletín'
+                    : `Descargar ${activeStudents.length} Boletines`}
               </span>
             </button>
 
@@ -386,8 +386,8 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
                   selectedStudentIds.length === students.length
                     ? 'ALL'
                     : selectedStudentIds.length === 1
-                    ? selectedStudentIds[0]
-                    : 'CUSTOM'
+                      ? selectedStudentIds[0]
+                      : 'CUSTOM'
                 }
                 onChange={(e) => {
                   const val = e.target.value;

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ConductIncident, DisciplineFaultLevel, Student, Group, User, Subject } from '../types';
 import { db } from '../db';
+import { appConfirm } from '../lib/uiNotify';
 import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
 import { formatDateDMY } from '../utils/dateUtils';
 
@@ -112,7 +113,7 @@ export const ConductIncidentsModal: React.FC<ConductIncidentsModalProps> = ({
   };
 
   const handleDeleteIncident = async (id: string) => {
-    if (window.confirm('¿Seguro que deseas eliminar este registro de boleta disciplinaria?')) {
+    if (await appConfirm('¿Seguro que deseas eliminar este registro de boleta disciplinaria?', { title: 'Eliminar boleta de conducta', confirmLabel: 'Eliminar', variant: 'danger' })) {
       await db.conductIncidents.delete(id);
       loadIncidents();
       onDataChanged?.();

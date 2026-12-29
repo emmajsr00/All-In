@@ -605,3 +605,38 @@ input[type="number"].clean-number {
     animation: none !important;
   }
 }
+
+
+/* ============================================================================
+   NOTIFICACIONES FLOTANTES (TOASTS) Y MODALES DE CONFIRMACIÓN PERSONALIZADOS
+   ============================================================================ */
+@keyframes allinToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, -6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes allinToastBar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes allinDialogPop {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { ScheduleItem, Group, Subject, TeacherAssignment, Institution, ScheduleSlotConfig } from '../types';
 import { db } from '../db';
+import { appConfirm } from '../lib/uiNotify';
 import {
   DEFAULT_MEP_SCHEDULE_SLOTS,
   ScheduleHoursEditorModal,
@@ -363,7 +364,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       alert('Los bloques asignados por la Dirección están protegidos y no pueden vaciarse.');
       return;
     }
-    if (window.confirm('¿Estás seguro de vaciar tus bloques editables del horario semanal?')) {
+    if (await appConfirm('¿Estás seguro de vaciar tus bloques editables del horario semanal?', { title: 'Vaciar horario', confirmLabel: 'Vaciar', variant: 'danger' })) {
       for (const sch of editableSchedules) {
         await db.schedules.delete(sch.id);
       }

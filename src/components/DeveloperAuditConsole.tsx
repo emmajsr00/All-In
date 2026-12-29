@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AuditActionType, AuditLogEntry, Institution } from '../types';
 import { fetchAuditLogs, pruneOldAuditLogs } from '../lib/auditLogger';
+import { appConfirm, notifyToast } from '../lib/uiNotify';
 
 interface DeveloperAuditConsoleProps {
   allInstitutions: Institution[];
@@ -77,13 +78,16 @@ export const DeveloperAuditConsole: React.FC<DeveloperAuditConsoleProps> = ({ al
   }, [logs, searchQuery, actionFilter, roleFilter, instFilter]);
 
   const handlePruneOld = async () => {
-    if (!window.confirm('¿Eliminar de la nube los registros de consola con más de 30 días de antigüedad para liberar espacio?')) {
+    if (!(await appConfirm('¿Eliminar de la nube los registros de consola con más de 30 días de antigüedad para liberar espacio?', { title: 'Limpiar registros antiguos', confirmLabel: 'Sí, limpiar', variant: 'danger' }))) {
       return;
     }
     setPruning(true);
     try {
       const removed = await pruneOldAuditLogs(30);
-      alert(removed > 0 ? `Se limpiaron ${removed} registros antiguos.` : 'No hay registros con más de 30 días para limpiar.');
+      notifyToast(
+        removed > 0 ? `Se limpiaron ${removed} registros antiguos.` : 'No hay registros con más de 30 días para limpiar.',
+        removed > 0 ? 'success' : 'info'
+      );
       await loadLogs();
     } finally {
       setPruning(false);

@@ -69,6 +69,7 @@ import {
 import { formatDateDMY } from '../utils/dateUtils';
 import { db } from '../db';
 import { IS_DEMO_MODE } from '../lib/appMode';
+import { appConfirm, notifyToast } from '../lib/uiNotify';
 import { downloadElementAsPDF, printElement } from '../utils/pdfExport';
 import { PeriodDatesModal } from './PeriodDatesModal';
 import { AddStudentModal } from './AddStudentModal';
@@ -1043,7 +1044,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   // Exclusivo MODO DEMO: genera notas y asistencias realistas al azar para I y II Periodo
   const handleFillRandomDemoGrades = async () => {
     if (!IS_DEMO_MODE || students.length === 0 || isFillingDemoGrades) return;
-    if (!window.confirm(`¿Generar notas, asistencias y cotidiano al azar en I y II Periodo para los ${students.length} estudiantes de ${subject.name}?`)) {
+    if (!(await appConfirm(`¿Generar notas, asistencias y cotidiano al azar en I y II Periodo para los ${students.length} estudiantes de ${subject.name}?`, { title: 'Llenar notas de prueba (Demo)', confirmLabel: 'Sí, generar notas', variant: 'warning' }))) {
       return;
     }
 
@@ -1251,6 +1252,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       if (newPortfolios.length > 0) await db.portfolioGrades.bulkPut(newPortfolios);
 
       onDataChanged();
+      notifyToast(`Se generaron notas, asistencias y cotidiano de prueba en I y II Periodo para ${students.length} estudiantes.`, 'success', 'Notas Demo Generadas');
     } catch (err) {
       console.error('Error llenando notas demo:', err);
       alert('No se pudieron generar las notas de prueba.');

@@ -42,6 +42,7 @@ import { db, exportDatabaseBackup, importDatabaseBackup, resetDemoDatabase } fro
 import { subscribeSyncStatus, syncNowWithCloud, type SyncStatusSnapshot } from '../lib/supabaseSync';
 import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
 import { IS_DEMO_MODE } from '../lib/appMode';
+import { appConfirm } from '../lib/uiNotify';
 
 interface HeaderProps {
   currentUser: User;
@@ -161,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleRemovePhoto = async () => {
-    if (confirm('¿Deseas quitar tu foto de perfil?')) {
+    if (await appConfirm('¿Deseas quitar tu foto de perfil?', { title: 'Quitar foto de perfil', confirmLabel: 'Quitar', variant: 'danger' })) {
       try {
         await db.users.update(currentUser.id, { avatarUrl: undefined });
         setProfileAvatarUrl('');
@@ -411,7 +412,7 @@ export const Header: React.FC<HeaderProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!confirm('¿Deseas restaurar esta copia de seguridad? Se sobreescribirán los registros locales con los del archivo.')) {
+    if (!(await appConfirm('¿Deseas restaurar esta copia de seguridad? Se sobreescribirán los registros locales con los del archivo.', { title: 'Restaurar respaldo', confirmLabel: 'Sí, restaurar', variant: 'warning' }))) {
       e.target.value = '';
       return;
     }
@@ -532,8 +533,8 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('¿Reiniciar los datos de la Demo a su estado inicial?')) {
+                onClick={async () => {
+                  if (await appConfirm('¿Reiniciar los datos de la Demo a su estado inicial?', { title: 'Reiniciar Modo Demo', confirmLabel: 'Sí, reiniciar', variant: 'warning' })) {
                     void resetDemoDatabase();
                   }
                 }}

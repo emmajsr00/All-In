@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { User, Group, Subject, TeacherAssignment, ScheduleItem, ScheduleSlotConfig } from '../types';
 import { db } from '../db';
+import { appConfirm } from '../lib/uiNotify';
 import {
   DEFAULT_MEP_SCHEDULE_SLOTS,
   ScheduleHoursEditorModal,
@@ -480,7 +481,7 @@ export const TeacherScheduleBuilder: React.FC<TeacherScheduleBuilderProps> = ({
           ? `todas las lecciones visibles del ${dayName}`
           : `el horario de la Sección ${selectedGroup?.sectionCode}`;
 
-    if (window.confirm(`¿Estás seguro de vaciar ${title}?`)) {
+    if (await appConfirm(`¿Estás seguro de vaciar ${title}?`, { title: 'Vaciar horario', confirmLabel: 'Sí, vaciar', variant: 'danger' })) {
       const toDelete = activeSchedules.map(s => s.id);
       for (const id of toDelete) {
         await db.schedules.delete(id);
