@@ -389,7 +389,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => handleQuickDemoLogin('director.ctppoas@mep.go.cr', '123')}
+                onClick={() => handleQuickDemoLogin('director@colegiosrt.ed.cr', '123')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -407,7 +407,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <Building2 size={16} color="#4f46e5" />
                   <div style={{ textAlign: 'left' }}>
                     <div style={{ fontWeight: 800 }}>Director Institucional</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Lic. Carlos Méndez • CTP San Rafael de Poás</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Lic. Carlos Méndez • Colegio SRT</div>
                   </div>
                 </div>
                 <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#4f46e5' }}>Entrar →</span>

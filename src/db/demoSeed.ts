@@ -27,15 +27,15 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
 
   const institutions: Institution[] = [
     {
-      id: 'inst-ctp-poas',
-      name: 'CTP San Rafael de Poás',
+      id: 'inst-colegio-srt',
+      name: 'Colegio SRT',
       code: '7345',
       type: 'COLLEGE',
       circuit: 'Circuito 07',
       regionalDirection: 'DRE Alajuela',
       phone: '2448-5100',
-      email: 'direccion@ctppoas.ed.cr',
-      address: 'San Rafael de Poás, Alajuela',
+      email: 'direccion@colegiosrt.ed.cr',
+      address: 'San José, Costa Rica',
       alertRules: {
         absences: { enabled: true, minUnexcused: 2, alertOnEscape: true, minTardies: 3 },
         lowCotidiano: { enabled: true, maxLevel: 1 },
@@ -47,7 +47,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
           whatsappEnabled: true,
           emailEnabled: true,
           countryCode: '506',
-          ccEmail: 'orientacion@ctppoas.ed.cr'
+          ccEmail: 'orientacion@colegiosrt.ed.cr'
         }
       },
       createdAt: nowIso
@@ -69,19 +69,19 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       email: 'admin@allin.com',
       password: 'admin',
       role: 'DEVELOPER',
-      institutionId: 'inst-ctp-poas',
+      institutionId: 'inst-colegio-srt',
       title: 'Desarrollador y Administrador Global',
       membershipStatus: 'ACTIVE',
       membershipPlan: 'LIFETIME'
     },
     {
-      id: 'user-director-poas',
+      id: 'user-director-srt',
       name: 'Lic. Carlos Méndez A.',
-      email: 'director.ctppoas@mep.go.cr',
+      email: 'director@colegiosrt.ed.cr',
       password: '123',
       role: 'DIRECTOR',
-      institutionId: 'inst-ctp-poas',
-      institutionIds: ['inst-ctp-poas'],
+      institutionId: 'inst-colegio-srt',
+      institutionIds: ['inst-colegio-srt'],
       title: 'Director Institucional',
       phone: '8812-3456',
       membershipStatus: 'ACTIVE',
@@ -93,8 +93,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       email: 'scampos@demo.allin.cr',
       password: '123',
       role: 'TEACHER',
-      institutionId: 'inst-ctp-poas',
-      institutionIds: ['inst-ctp-poas'],
+      institutionId: 'inst-colegio-srt',
+      institutionIds: ['inst-colegio-srt'],
       title: 'Docente de Inglés Conversacional',
       defaultClassroom: 'Lab. Idiomas 2',
       phone: '8701-4422',
@@ -119,8 +119,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
   const groups: Group[] = [
     {
       id: 'grp-12-1',
-      institutionId: 'inst-ctp-poas',
-      institutionName: 'CTP San Rafael de Poás',
+      institutionId: 'inst-colegio-srt',
+      institutionName: 'Colegio SRT',
       grade: 12,
       sectionCode: '12-1',
       specialty: 'Ejecutivo para Centro de Servicios',
@@ -129,8 +129,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
     },
     {
       id: 'grp-11-2',
-      institutionId: 'inst-ctp-poas',
-      institutionName: 'CTP San Rafael de Poás',
+      institutionId: 'inst-colegio-srt',
+      institutionName: 'Colegio SRT',
       grade: 11,
       sectionCode: '11-2',
       specialty: 'Ejecutivo para Centro de Servicios',
@@ -153,7 +153,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
   const subjects: Subject[] = [
     {
       id: 'sub-eng-business',
-      institutionId: 'inst-ctp-poas',
+      institutionId: 'inst-colegio-srt',
       name: 'English Oriented to Business & Customer Service',
       code: 'ENG-BUS',
       color: '#4f46e5',
@@ -161,7 +161,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
     },
     {
       id: 'sub-eng-oral',
-      institutionId: 'inst-ctp-poas',
+      institutionId: 'inst-colegio-srt',
       name: 'Oral Communication Lab',
       code: 'ENG-ORAL',
       color: '#0891b2',
@@ -516,19 +516,19 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
   const parentAlerts: ParentAlert[] = [
     {
       id: 'palert-demo-01',
-      institutionId: 'inst-ctp-poas',
+      institutionId: 'inst-colegio-srt',
       studentId: 'std-09',
       groupId: 'grp-12-1',
       subjectId: 'sub-eng-business',
       createdByUserId: 'user-sofia',
       createdByName: 'Prof. Sofía Alejandra Campos M.',
       senderEmail: 'scampos@demo.allin.cr',
-      ccEmail: 'orientacion@ctppoas.ed.cr',
+      ccEmail: 'orientacion@colegiosrt.ed.cr',
       category: 'ABSENCE',
       priority: 'HIGH',
       status: 'SENT',
       title: 'Aviso de Ausencias — English Oriented to Business & Customer Service',
-      message: 'Estimado(a) Marta Irola:\n\nLe informamos desde CTP San Rafael de Poás que Danny Martínez Irola (Sección 12-1) registra 2 ausencias injustificadas recientes en English Oriented to Business & Customer Service. Agradecemos su comunicación y respaldo.\n\nAtentamente,\nProf. Sofía Alejandra Campos M.\nCorreo docente: scampos@demo.allin.cr',
+      message: 'Estimado(a) Marta Irola:\n\nLe informamos desde Colegio SRT que Danny Martínez Irola (Sección 12-1) registra 2 ausencias injustificadas recientes en English Oriented to Business & Customer Service. Agradecemos su comunicación y respaldo.\n\nAtentamente,\nProf. Sofía Alejandra Campos M.\nCorreo docente: scampos@demo.allin.cr',
       guardianName: 'Marta Irola',
       guardianContact: '8841-2209',
       guardianEmail: 'encargado.std-09@demo.allin.cr',

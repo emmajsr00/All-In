@@ -47,8 +47,8 @@ export class AllInDatabase extends Dexie {
   offlineAuditQueue!: Table<AuditLogEntry, string>;
 
   constructor() {
-    // Bases completamente separadas: AllInDemoDB_v2 (Demo) vs AllInProductionDB_v1 (Producción)
-    super(IS_DEMO_MODE ? 'AllInDemoDB_v2' : 'AllInProductionDB_v1');
+    // Bases completamente separadas: AllInDemoDB_v3 (Demo) vs AllInProductionDB_v1 (Producción)
+    super(IS_DEMO_MODE ? 'AllInDemoDB_v3' : 'AllInProductionDB_v1');
     this.version(1).stores({
       institutions: 'id, code, type',
       users: 'id, email, role, institutionId',
