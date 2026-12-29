@@ -638,8 +638,19 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Contenedor Principal */}
-      <div className="app-shell-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, height: '100dvh', overflowY: 'auto' }}>
+      {/* Contenedor Principal — en móvil usa scroll nativo del documento para que iOS Safari no difumine ni tape el menú superior */}
+      <div
+        className="app-shell-content"
+        style={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          minWidth: 0,
+          minHeight: '100dvh',
+          height: isMobileViewport ? 'auto' : '100dvh',
+          overflowY: isMobileViewport ? 'visible' : 'auto'
+        }}
+      >
         {/* Top Header */}
         <Header
           currentUser={currentUser}

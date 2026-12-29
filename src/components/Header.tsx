@@ -436,13 +436,13 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="app-header" style={{
       position: 'sticky',
       top: 0,
-      zIndex: 40,
-      backdropFilter: 'blur(16px)',
-      WebkitBackdropFilter: 'blur(16px)',
-      backgroundColor: isDarkMode ? 'rgba(11, 15, 25, 0.88)' : 'rgba(255, 255, 255, 0.92)',
+      zIndex: 60,
+      backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
       borderBottom: `1px solid ${isDarkMode ? '#1f293d' : '#e2e8f0'}`,
       padding: '10px 24px',
-      width: '100%'
+      width: '100%',
+      flexShrink: 0,
+      boxShadow: isDarkMode ? '0 2px 12px rgba(0, 0, 0, 0.35)' : '0 2px 10px rgba(15, 23, 42, 0.06)'
     }}>
       <div className="app-header-inner" style={{
         width: '100%',
@@ -459,19 +459,24 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onToggleSidebar}
               className="btn btn-sm btn-secondary header-menu-btn"
               style={{
-                padding: '8px 10px',
+                padding: '8px 11px',
                 borderRadius: '10px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: '6px',
                 cursor: 'pointer',
-                borderColor: 'rgba(79, 70, 229, 0.25)',
+                borderColor: 'rgba(99, 102, 241, 0.45)',
+                background: isDarkMode ? '#1e293b' : '#eef2ff',
+                color: isDarkMode ? '#e0e7ff' : '#4338ca',
+                fontWeight: 800,
                 flexShrink: 0
               }}
               title={isSidebarCollapsed ? "Expandir menú lateral" : "Colapsar menú lateral"}
               aria-label="Abrir o cerrar menú lateral"
             >
-              <Menu size={18} color="var(--primary-600)" />
+              <Menu size={19} />
+              <span className="header-menu-label">Menú</span>
             </button>
           )}
 
@@ -573,10 +578,10 @@ export const Header: React.FC<HeaderProps> = ({
                   ? '#2563eb'
                   : '#10b981',
               border: `1px solid ${!isOnline
-                  ? 'rgba(245, 158, 11, 0.3)'
-                  : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0
-                    ? 'rgba(37, 99, 235, 0.3)'
-                    : 'rgba(16, 185, 129, 0.25)'
+                ? 'rgba(245, 158, 11, 0.3)'
+                : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0
+                  ? 'rgba(37, 99, 235, 0.3)'
+                  : 'rgba(16, 185, 129, 0.25)'
                 }`,
               display: 'flex',
               alignItems: 'center',
