@@ -356,3 +356,14 @@ export interface AuditLogEntry {
   entity: string;
   summary: string;
 }
+
+export interface OfflineSyncQueueRecord {
+  key: string; // `${supabaseTable}::${id}` (auto-deduplica cambios al mismo registro)
+  type: 'upsert' | 'delete';
+  dexieTable: string;
+  supabaseTable: string;
+  order: number;
+  recordId: string;
+  row?: Record<string, unknown>;
+  updatedAt: number;
+}

@@ -1,4 +1,5 @@
 import type { AuditActionType, AuditLogEntry, Institution, User } from '../types';
+import type { AllInDatabase } from '../db';
 import { supabase, isSupabaseConfigured } from './supabase';
 
 interface ActorContext {
@@ -11,8 +12,14 @@ interface ActorContext {
 }
 
 let currentActor: ActorContext | null = null;
+let auditDbRef: AllInDatabase | null = null;
 const localFallbackLogs: AuditLogEntry[] = [];
 const MAX_LOCAL_FALLBACK = 150;
+let isFlushingAudit = false;
+
+export function attachAuditQueueDatabase(database: AllInDatabase): void {
+  auditDbRef = database;
+}
 
 export function setAuditActorContext(user: User | null, institution?: Institution | null): void {
   if (!user) {
@@ -77,6 +84,58 @@ function describeObjectBriefly(dexieTable: string, obj?: Record<string, unknown>
   }
 }
 
+function toAuditRow(entry: AuditLogEntry) {
+  return {
+    id: entry.id,
+    created_at: entry.createdAt,
+    user_id: entry.userId || null,
+    user_name: entry.userName,
+    user_email: entry.userEmail || null,
+    user_role: entry.userRole,
+    institution_id: entry.institutionId || null,
+    institution_name: entry.institutionName || null,
+    action: entry.action,
+    entity: entry.entity,
+    summary: entry.summary
+  };
+}
+
+async function saveAuditOffline(entry: AuditLogEntry): Promise<void> {
+  if (!auditDbRef) return;
+  try {
+    await auditDbRef.offlineAuditQueue.put(entry);
+  } catch {
+    // Silencioso
+  }
+}
+
+/**
+ * Sube a Supabase todos los eventos de consola que se registraron mientras el usuario estuvo sin internet.
+ */
+export async function flushPendingAuditLogs(): Promise<number> {
+  if (!auditDbRef || !isSupabaseConfigured || !supabase || isFlushingAudit) return 0;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+
+  isFlushingAudit = true;
+  try {
+    const queued = await auditDbRef.offlineAuditQueue.orderBy('createdAt').toArray();
+    if (queued.length === 0) return 0;
+
+    const rows = queued.map(toAuditRow);
+    const { error } = await supabase.from('audit_logs').upsert(rows, { onConflict: 'id' });
+    if (error) {
+      return 0;
+    }
+
+    await auditDbRef.offlineAuditQueue.bulkDelete(queued.map(q => q.id));
+    return queued.length;
+  } catch {
+    return 0;
+  } finally {
+    isFlushingAudit = false;
+  }
+}
+
 export async function logAuditEvent(params: {
   action: AuditActionType;
   entity: string;
@@ -94,7 +153,7 @@ export async function logAuditEvent(params: {
       }
     : currentActor;
 
-  if (!actor) return; // No registrar ruido de arranque antes de iniciar sesión
+  if (!actor) return;
 
   const entry: AuditLogEntry = {
     id: `alog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -117,22 +176,19 @@ export async function logAuditEvent(params: {
 
   if (!isSupabaseConfigured || !supabase) return;
 
+  // Si estamos sin internet, guardar directamente en IndexedDB para subir al reconectar
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await saveAuditOffline(entry);
+    return;
+  }
+
   try {
-    await supabase.from('audit_logs').insert({
-      id: entry.id,
-      created_at: entry.createdAt,
-      user_id: entry.userId || null,
-      user_name: entry.userName,
-      user_email: entry.userEmail || null,
-      user_role: entry.userRole,
-      institution_id: entry.institutionId || null,
-      institution_name: entry.institutionName || null,
-      action: entry.action,
-      entity: entry.entity,
-      summary: entry.summary
-    });
+    const { error } = await supabase.from('audit_logs').insert(toAuditRow(entry));
+    if (error) {
+      await saveAuditOffline(entry);
+    }
   } catch {
-    // Silencioso: nunca interrumpe el flujo del usuario
+    await saveAuditOffline(entry);
   }
 }
 
@@ -205,9 +261,23 @@ function flushAuditBatch(key: string): void {
 }
 
 export async function fetchAuditLogs(limit = 300): Promise<AuditLogEntry[]> {
-  if (!isSupabaseConfigured || !supabase) {
-    return [...localFallbackLogs];
+  // Intentar subir primero cualquier log que se haya generado sin internet
+  if (typeof navigator === 'undefined' || navigator.onLine) {
+    await flushPendingAuditLogs();
   }
+
+  const offlinePending = auditDbRef
+    ? await auditDbRef.offlineAuditQueue.orderBy('createdAt').reverse().toArray()
+    : [];
+
+  if (!isSupabaseConfigured || !supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    const merged = new Map<string, AuditLogEntry>();
+    for (const item of [...offlinePending, ...localFallbackLogs]) {
+      merged.set(item.id, item);
+    }
+    return Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   const { data, error } = await supabase
     .from('audit_logs')
     .select('*')
@@ -216,10 +286,10 @@ export async function fetchAuditLogs(limit = 300): Promise<AuditLogEntry[]> {
 
   if (error || !data) {
     console.warn('[AuditLogger] Error consultando bitácora:', error?.message);
-    return [...localFallbackLogs];
+    return [...offlinePending, ...localFallbackLogs];
   }
 
-  return data.map(row => ({
+  const remote = data.map(row => ({
     id: String(row.id),
     createdAt: String(row.created_at),
     userId: row.user_id || undefined,
@@ -232,6 +302,15 @@ export async function fetchAuditLogs(limit = 300): Promise<AuditLogEntry[]> {
     entity: String(row.entity || ''),
     summary: String(row.summary || '')
   }));
+
+  if (offlinePending.length === 0) return remote;
+  const dedup = new Map<string, AuditLogEntry>();
+  for (const item of [...offlinePending, ...remote]) {
+    dedup.set(item.id, item);
+  }
+  return Array.from(dedup.values())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, limit);
 }
 
 export async function pruneOldAuditLogs(daysOld = 30): Promise<number> {

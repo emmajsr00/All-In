@@ -39,7 +39,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { User, Institution } from '../types';
 import { db, exportDatabaseBackup, importDatabaseBackup } from '../db';
-import { subscribeSyncStatus, flushPendingSync, type SyncStatusSnapshot } from '../lib/supabaseSync';
+import { subscribeSyncStatus, syncNowWithCloud, type SyncStatusSnapshot } from '../lib/supabaseSync';
 import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
 
 interface HeaderProps {
@@ -338,6 +338,8 @@ export const Header: React.FC<HeaderProps> = ({
   // Estado de conexión, sincronización offline y botón de instalación PWA
   const [isOnline, setIsOnline] = React.useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [syncStatus, setSyncStatus] = React.useState<SyncStatusSnapshot>({ pendingCount: 0, isSyncing: false, lastSyncedAt: null });
+  const [isManualSyncing, setIsManualSyncing] = React.useState(false);
+  const [justSyncedBadge, setJustSyncedBadge] = React.useState(false);
   const [installPromptEvent, setInstallPromptEvent] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [isBackingUp, setIsBackingUp] = React.useState(false);
   const [backupSuccess, setBackupSuccess] = React.useState(false);
@@ -361,6 +363,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleInstallPWA = async () => {
     await triggerPwaInstall();
+  };
+
+  const handleManualCloudSync = async () => {
+    if (!isOnline || isManualSyncing) return;
+    setIsManualSyncing(true);
+    try {
+      const ok = await syncNowWithCloud(db);
+      if (ok) {
+        setJustSyncedBadge(true);
+        setTimeout(() => setJustSyncedBadge(false), 2200);
+      }
+    } finally {
+      setIsManualSyncing(false);
+    }
   };
 
   // Generar y descargar copia de seguridad express en 1-Clic
@@ -496,56 +512,55 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right side controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          {/* Dynamic Offline/Online + Cloud Sync status badge */}
-          <div
+          {/* Dynamic Offline/Online + 1-Click Bidirectional Cloud Sync badge */}
+          <button
+            type="button"
             className="badge"
-            onClick={() => {
-              if (isOnline && syncStatus.pendingCount > 0) {
-                void flushPendingSync();
-              }
-            }}
+            onClick={() => void handleManualCloudSync()}
+            disabled={!isOnline || isManualSyncing}
             style={{
               background: !isOnline
                 ? 'rgba(245, 158, 11, 0.15)'
-                : syncStatus.isSyncing || syncStatus.pendingCount > 0
-                ? 'rgba(37, 99, 235, 0.14)'
-                : 'rgba(16, 185, 129, 0.12)',
+                : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0
+                  ? 'rgba(37, 99, 235, 0.14)'
+                  : 'rgba(16, 185, 129, 0.12)',
               color: !isOnline
                 ? '#f59e0b'
-                : syncStatus.isSyncing || syncStatus.pendingCount > 0
-                ? '#2563eb'
-                : '#10b981',
-              border: `1px solid ${
-                !isOnline
+                : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0
+                  ? '#2563eb'
+                  : '#10b981',
+              border: `1px solid ${!isOnline
                   ? 'rgba(245, 158, 11, 0.3)'
-                  : syncStatus.isSyncing || syncStatus.pendingCount > 0
-                  ? 'rgba(37, 99, 235, 0.3)'
-                  : 'rgba(16, 185, 129, 0.25)'
-              }`,
+                  : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0
+                    ? 'rgba(37, 99, 235, 0.3)'
+                    : 'rgba(16, 185, 129, 0.25)'
+                }`,
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
               padding: '4px 10px',
               fontWeight: 700,
               fontSize: '0.75rem',
-              cursor: isOnline && syncStatus.pendingCount > 0 ? 'pointer' : 'default'
+              cursor: isOnline && !isManualSyncing ? 'pointer' : 'default'
             }}
             title={
               !isOnline
                 ? syncStatus.pendingCount > 0
-                  ? `Sin conexión. Hay ${syncStatus.pendingCount} cambio(s) guardados en tu equipo que se subirán automáticamente al volver internet.`
-                  : 'Sin conexión a internet. Podés seguir trabajando: tus cambios se guardarán localmente y se sincronizarán al reconectar.'
-                : syncStatus.isSyncing
-                ? 'Sincronizando cambios pendientes con la nube...'
-                : syncStatus.pendingCount > 0
-                ? `${syncStatus.pendingCount} cambio(s) por subir. Hacé clic para sincronizar ahora.`
-                : 'Conexión activa y sincronizada con la nube.'
+                  ? `Sin conexión. Hay ${syncStatus.pendingCount} cambio(s) guardados en IndexedDB que se subirán automáticamente al volver internet.`
+                  : 'Sin conexión a internet. Podés seguir trabajando: tus cambios se guardarán en IndexedDB y se sincronizarán al reconectar.'
+                : isManualSyncing || syncStatus.isSyncing
+                  ? 'Sincronizando cambios locales y novedades de la nube...'
+                  : syncStatus.pendingCount > 0
+                    ? `${syncStatus.pendingCount} cambio(s) por subir. Hacé clic para sincronizar ahora.`
+                    : 'En Línea • Hacé clic para sincronizar y traer cambios recientes de otros usuarios.'
             }
           >
             {!isOnline ? (
               <WifiOff size={13} />
-            ) : syncStatus.isSyncing || syncStatus.pendingCount > 0 ? (
-              <RefreshCw size={13} className={syncStatus.isSyncing ? 'animate-spin' : ''} />
+            ) : isManualSyncing || syncStatus.isSyncing || syncStatus.pendingCount > 0 ? (
+              <RefreshCw size={13} className={isManualSyncing || syncStatus.isSyncing ? 'animate-spin' : ''} />
+            ) : justSyncedBadge ? (
+              <Check size={13} />
             ) : (
               <Wifi size={13} />
             )}
@@ -554,13 +569,15 @@ export const Header: React.FC<HeaderProps> = ({
                 ? syncStatus.pendingCount > 0
                   ? `Sin Conexión • ${syncStatus.pendingCount} pend.`
                   : 'Sin Conexión'
-                : syncStatus.isSyncing
-                ? `Sincronizando${syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}...`
-                : syncStatus.pendingCount > 0
-                ? `Subiendo (${syncStatus.pendingCount})`
-                : 'En Línea'}
+                : isManualSyncing || syncStatus.isSyncing
+                  ? `Sincronizando${syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}...`
+                  : syncStatus.pendingCount > 0
+                    ? `Subiendo (${syncStatus.pendingCount})`
+                    : justSyncedBadge
+                      ? 'Sincronizado ✓'
+                      : 'En Línea'}
             </span>
-          </div>
+          </button>
 
           {/* Botón Instalar App (PWA) cuando el navegador lo ofrece */}
           {installPromptEvent && (

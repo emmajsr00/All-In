@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { db, seedDatabaseIfEmpty } from './db';
 import { logAuditEvent, setAuditActorContext } from './lib/auditLogger';
+import { setOnCloudRefreshCallback } from './lib/supabaseSync';
 import type {
   User,
   Institution,
@@ -154,6 +155,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     loadAppData();
+    setOnCloudRefreshCallback(() => {
+      void loadAppData();
+    });
+    return () => {
+      setOnCloudRefreshCallback(null);
+    };
   }, []);
 
   // Theme effect + persistencia

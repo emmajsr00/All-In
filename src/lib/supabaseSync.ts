@@ -1,7 +1,8 @@
 import type { Table } from 'dexie';
 import { supabase, isSupabaseConfigured } from './supabase';
-import { queueTableAuditEvent } from './auditLogger';
+import { queueTableAuditEvent, flushPendingAuditLogs } from './auditLogger';
 import type { AllInDatabase } from '../db';
+import type { OfflineSyncQueueRecord } from '../types';
 
 type DexieTableName =
   | 'institutions'
@@ -202,6 +203,9 @@ const TABLE_SPECS: TableSpec[] = [
   }
 ];
 
+const SPEC_BY_DEXIE = new Map<DexieTableName, TableSpec>(TABLE_SPECS.map(s => [s.dexie, s]));
+const LEGACY_LOCALSTORAGE_KEY = 'allin_offline_sync_queue_v1';
+
 const camelToSnake = (key: string): string =>
   key.replace(/([A-Z])/g, '_$1').toLowerCase();
 
@@ -252,7 +256,6 @@ function fromSupabaseRow(spec: TableSpec, row: Record<string, unknown>): Record<
   return out;
 }
 
-// Aplica modificaciones estilo Dexie (incluye claves con puntos ej. "a.b") sobre un objeto clonado
 function applyDexieMods(
   baseObj: Record<string, unknown>,
   mods: Record<string, unknown>
@@ -280,91 +283,30 @@ function applyDexieMods(
   return clone;
 }
 
-interface SyncOp {
-  type: 'upsert' | 'delete';
-  spec: TableSpec;
-  id: string;
-  row?: Record<string, unknown>;
-}
-
-interface SerializedSyncOp {
-  type: 'upsert' | 'delete';
-  dexie: DexieTableName;
-  id: string;
-  row?: Record<string, unknown>;
-}
-
 export interface SyncStatusSnapshot {
   pendingCount: number;
   isSyncing: boolean;
   lastSyncedAt: string | null;
 }
 
-const OFFLINE_QUEUE_STORAGE_KEY = 'allin_offline_sync_queue_v1';
-const SPEC_BY_DEXIE = new Map<DexieTableName, TableSpec>(TABLE_SPECS.map(s => [s.dexie, s]));
-
+let dbRef: AllInDatabase | null = null;
 let isApplyingRemoteSync = false;
 let hooksAttached = false;
-let syncQueue: SyncOp[] = loadPersistedQueue();
+let migratedLegacyStorage = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let isFlushing = false;
+let cachedPendingCount = 0;
 let lastSyncedAt: string | null = null;
 const statusListeners = new Set<(state: SyncStatusSnapshot) => void>();
+let onCloudRefreshCallback: (() => void) | null = null;
 
-function loadPersistedQueue(): SyncOp[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as SerializedSyncOp[];
-    if (!Array.isArray(parsed)) return [];
-    const restored: SyncOp[] = [];
-    for (const item of parsed) {
-      const spec = SPEC_BY_DEXIE.get(item.dexie);
-      if (!spec || !item.id) continue;
-      restored.push({
-        type: item.type,
-        spec,
-        id: item.id,
-        row: item.row
-      });
-    }
-    return restored;
-  } catch {
-    return [];
-  }
-}
-
-function persistSyncQueue(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (syncQueue.length === 0) {
-      localStorage.removeItem(OFFLINE_QUEUE_STORAGE_KEY);
-    } else {
-      const serialized: SerializedSyncOp[] = syncQueue.map(op => ({
-        type: op.type,
-        dexie: op.spec.dexie,
-        id: op.id,
-        row: op.row
-      }));
-      localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(serialized));
-    }
-  } catch {
-    // Ignorar si excede cuota de localStorage
-  }
-}
-
-function getDeduplicatedPendingCount(): number {
-  const keys = new Set<string>();
-  for (const op of syncQueue) {
-    keys.add(`${op.spec.supabase}::${op.id}`);
-  }
-  return keys.size;
+export function setOnCloudRefreshCallback(cb: (() => void) | null): void {
+  onCloudRefreshCallback = cb;
 }
 
 export function getSyncStatus(): SyncStatusSnapshot {
   return {
-    pendingCount: getDeduplicatedPendingCount(),
+    pendingCount: cachedPendingCount,
     isSyncing: isFlushing,
     lastSyncedAt
   };
@@ -384,126 +326,200 @@ function emitSyncStatus(): void {
 export function subscribeSyncStatus(listener: (state: SyncStatusSnapshot) => void): () => void {
   statusListeners.add(listener);
   listener(getSyncStatus());
+  void refreshPendingCount();
   return () => {
     statusListeners.delete(listener);
   };
 }
 
-async function drainSyncQueue(): Promise<void> {
-  if (!supabase || isFlushing || syncQueue.length === 0) return;
+async function refreshPendingCount(): Promise<number> {
+  if (!dbRef) return cachedPendingCount;
+  try {
+    cachedPendingCount = await dbRef.offlineSyncQueue.count();
+    emitSyncStatus();
+    return cachedPendingCount;
+  } catch {
+    return cachedPendingCount;
+  }
+}
+
+/**
+ * Migra una sola vez cualquier cola offline vieja que hubiera quedado en localStorage
+ * hacia la tabla IndexedDB offlineSyncQueue (sin límite de 5MB).
+ */
+async function migrateLegacyLocalStorageQueue(): Promise<void> {
+  if (migratedLegacyStorage || !dbRef || typeof window === 'undefined') return;
+  migratedLegacyStorage = true;
+  try {
+    const raw = localStorage.getItem(LEGACY_LOCALSTORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Array<{
+      type: 'upsert' | 'delete';
+      dexie: DexieTableName;
+      id: string;
+      row?: Record<string, unknown>;
+    }>;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const records: OfflineSyncQueueRecord[] = [];
+      const now = Date.now();
+      for (const item of parsed) {
+        const spec = SPEC_BY_DEXIE.get(item.dexie);
+        if (!spec || !item.id) continue;
+        records.push({
+          key: `${spec.supabase}::${item.id}`,
+          type: item.type,
+          dexieTable: spec.dexie,
+          supabaseTable: spec.supabase,
+          order: spec.order,
+          recordId: item.id,
+          row: item.row,
+          updatedAt: now
+        });
+      }
+      if (records.length > 0) {
+        await dbRef.offlineSyncQueue.bulkPut(records);
+      }
+    }
+    localStorage.removeItem(LEGACY_LOCALSTORAGE_KEY);
+    await refreshPendingCount();
+  } catch {
+    // Silencioso
+  }
+}
+
+async function drainSyncQueue(): Promise<boolean> {
+  if (!dbRef || !supabase || isFlushing) return false;
+  await migrateLegacyLocalStorageQueue();
+
+  const totalPending = await dbRef.offlineSyncQueue.count();
+  cachedPendingCount = totalPending;
+  if (totalPending === 0) {
+    emitSyncStatus();
+    return true;
+  }
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     emitSyncStatus();
-    return;
+    return false;
   }
+
   isFlushing = true;
   emitSyncStatus();
 
-  try {
-    while (syncQueue.length > 0) {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+  let allSucceeded = true;
 
-      // Tomar lote actual y deduplicar por (tabla, id) manteniendo la operación más reciente
-      const batch = syncQueue.splice(0, syncQueue.length);
-      const dedupMap = new Map<string, SyncOp>();
-      for (const op of batch) {
-        dedupMap.set(`${op.spec.supabase}::${op.id}`, op);
+  try {
+    while (true) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        allSucceeded = false;
+        break;
       }
 
-      const ops = Array.from(dedupMap.values());
-      const upserts = ops.filter(o => o.type === 'upsert').sort((a, b) => a.spec.order - b.spec.order);
-      const deletes = ops.filter(o => o.type === 'delete').sort((a, b) => b.spec.order - a.spec.order);
+      const ops = await dbRef.offlineSyncQueue.toArray();
+      if (ops.length === 0) break;
 
-      const failedOps: SyncOp[] = [];
+      const upserts = ops.filter(o => o.type === 'upsert').sort((a, b) => a.order - b.order);
+      const deletes = ops.filter(o => o.type === 'delete').sort((a, b) => b.order - a.order);
+
+      const succeededKeys: string[] = [];
       let hitNetworkError = false;
 
-      // Agrupar upserts consecutivos de la misma tabla en una sola llamada de red
-      const upsertsByTable = new Map<string, SyncOp[]>();
+      // Agrupar upserts por tabla en orden Padre -> Hijo
+      const upsertsByTable = new Map<string, OfflineSyncQueueRecord[]>();
       for (const op of upserts) {
-        if (!op.row) continue;
-        const arr = upsertsByTable.get(op.spec.supabase) || [];
+        if (!op.row) {
+          succeededKeys.push(op.key);
+          continue;
+        }
+        const arr = upsertsByTable.get(op.supabaseTable) || [];
         arr.push(op);
-        upsertsByTable.set(op.spec.supabase, arr);
+        upsertsByTable.set(op.supabaseTable, arr);
       }
 
       for (const [tableName, tableOps] of upsertsByTable.entries()) {
-        if (hitNetworkError) {
-          failedOps.push(...tableOps);
-          continue;
-        }
+        if (hitNetworkError) break;
         try {
           const rows = tableOps.map(o => o.row!);
           const { error } = await supabase.from(tableName).upsert(rows, { onConflict: 'id' });
           if (error) {
             if (/fetch|network|offline/i.test(error.message)) {
               hitNetworkError = true;
-              failedOps.push(...tableOps);
+              allSucceeded = false;
             } else {
               console.error(`[Supabase Sync] Error en upsert de ${tableName}:`, error.message, rows);
+              // Error lógico/esquema: evitar bucle infinito quitando el item defectuoso tras loguear
+              succeededKeys.push(...tableOps.map(o => o.key));
             }
+          } else {
+            succeededKeys.push(...tableOps.map(o => o.key));
           }
         } catch {
           hitNetworkError = true;
-          failedOps.push(...tableOps);
+          allSucceeded = false;
         }
       }
 
-      // Ejecutar deletes en orden hijo -> padre
-      const deletesByTable = new Map<string, SyncOp[]>();
+      // Ejecutar deletes en orden Hijo -> Padre
+      const deletesByTable = new Map<string, OfflineSyncQueueRecord[]>();
       for (const op of deletes) {
-        const arr = deletesByTable.get(op.spec.supabase) || [];
+        const arr = deletesByTable.get(op.supabaseTable) || [];
         arr.push(op);
-        deletesByTable.set(op.spec.supabase, arr);
+        deletesByTable.set(op.supabaseTable, arr);
       }
 
       for (const [tableName, tableOps] of deletesByTable.entries()) {
-        if (hitNetworkError) {
-          failedOps.push(...tableOps);
-          continue;
-        }
+        if (hitNetworkError) break;
         try {
-          const ids = tableOps.map(o => o.id);
+          const ids = tableOps.map(o => o.recordId);
           const { error } = await supabase.from(tableName).delete().in('id', ids);
           if (error) {
             if (/fetch|network|offline/i.test(error.message)) {
               hitNetworkError = true;
-              failedOps.push(...tableOps);
+              allSucceeded = false;
             } else {
               console.error(`[Supabase Sync] Error en delete de ${tableName}:`, error.message, ids);
+              succeededKeys.push(...tableOps.map(o => o.key));
             }
+          } else {
+            succeededKeys.push(...tableOps.map(o => o.key));
           }
         } catch {
           hitNetworkError = true;
-          failedOps.push(...tableOps);
+          allSucceeded = false;
         }
       }
 
-      if (failedOps.length > 0) {
-        // Re-encolar al frente y persistir para sobrevivir recargas o cierres sin internet
-        syncQueue = [...failedOps, ...syncQueue];
-        persistSyncQueue();
-        break;
-      } else {
-        persistSyncQueue();
-        lastSyncedAt = new Date().toISOString();
+      // Eliminar solo las claves que NO fueron modificadas de nuevo mientras subían
+      if (succeededKeys.length > 0) {
+        const snapshotUpdatedAt = new Map(ops.map(o => [o.key, o.updatedAt]));
+        const latestRows = await dbRef.offlineSyncQueue.bulkGet(succeededKeys);
+        const keysToRemove: string[] = [];
+        latestRows.forEach((row, idx) => {
+          const key = succeededKeys[idx];
+          if (row && row.updatedAt === snapshotUpdatedAt.get(key)) {
+            keysToRemove.push(key);
+          }
+        });
+        if (keysToRemove.length > 0) {
+          await dbRef.offlineSyncQueue.bulkDelete(keysToRemove);
+          lastSyncedAt = new Date().toISOString();
+        }
       }
+
+      if (hitNetworkError) break;
+
+      const remaining = await dbRef.offlineSyncQueue.count();
+      if (remaining === 0) break;
     }
   } finally {
     isFlushing = false;
-    persistSyncQueue();
-    emitSyncStatus();
-    if (syncQueue.length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
+    await refreshPendingCount();
+    if (cachedPendingCount > 0 && (typeof navigator === 'undefined' || navigator.onLine) && allSucceeded) {
       scheduleFlush();
     }
   }
-}
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void drainSyncQueue();
-  });
-  window.addEventListener('offline', () => {
-    emitSyncStatus();
-  });
+  return allSucceeded && cachedPendingCount === 0;
 }
 
 function scheduleFlush() {
@@ -511,32 +527,74 @@ function scheduleFlush() {
   flushTimer = setTimeout(() => {
     flushTimer = null;
     void drainSyncQueue();
-  }, 120);
+  }, 150);
 }
 
-function enqueueSyncOp(op: SyncOp) {
-  if (!isSupabaseConfigured || !supabase || isApplyingRemoteSync) return;
-  syncQueue.push(op);
-  persistSyncQueue();
-  emitSyncStatus();
-  scheduleFlush();
+function enqueueSyncOp(record: OfflineSyncQueueRecord) {
+  if (!dbRef || !isSupabaseConfigured || !supabase || isApplyingRemoteSync) return;
+  void dbRef.offlineSyncQueue
+    .put(record)
+    .then(() => refreshPendingCount())
+    .then(() => scheduleFlush())
+    .catch(err => console.error('[Supabase Sync] Error guardando en cola offline IndexedDB:', err));
 }
 
-export async function flushPendingSync(): Promise<void> {
+export async function flushPendingSync(): Promise<boolean> {
   if (flushTimer) {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
-  await drainSyncQueue();
+  return drainSyncQueue();
+}
+
+/**
+ * Sincronización bidireccional completa (Subir cambios offline + Subir auditoría offline +
+ * Descargar cambios recientes de otros usuarios + Refrescar pantalla sin F5).
+ */
+export async function syncNowWithCloud(database?: AllInDatabase): Promise<boolean> {
+  const targetDb = database || dbRef;
+  if (!targetDb || !isSupabaseConfigured || !supabase) return false;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    emitSyncStatus();
+    return false;
+  }
+
+  const pushedCleanly = await flushPendingSync();
+  await flushPendingAuditLogs();
+
+  if (!pushedCleanly) return false;
+
+  const pulled = await pullAllFromSupabase(targetDb);
+  if (pulled) {
+    lastSyncedAt = new Date().toISOString();
+    emitSyncStatus();
+    if (onCloudRefreshCallback) {
+      onCloudRefreshCallback();
+    }
+  }
+  return pulled;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    // Al volver internet: sube cambios locales pendientes, sube auditoría offline y refresca novedades de otros usuarios
+    void syncNowWithCloud();
+  });
+  window.addEventListener('offline', () => {
+    emitSyncStatus();
+  });
 }
 
 /**
  * Conecta hooks automáticos en todas las tablas de Dexie para sincronizar cada creación,
- * edición y eliminación hacia Supabase en segundo plano sin alterar los componentes React.
+ * edición y eliminación hacia Supabase con respaldo persistente en IndexedDB.
  */
 export function attachSupabaseSyncHooks(database: AllInDatabase): void {
+  dbRef = database;
   if (hooksAttached) return;
   hooksAttached = true;
+
+  void migrateLegacyLocalStorageQueue().then(() => refreshPendingCount());
 
   for (const spec of TABLE_SPECS) {
     const table = database[spec.dexie] as unknown as Table<Record<string, unknown>, string>;
@@ -550,10 +608,14 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
         if (!id) return;
         queueTableAuditEvent(spec.dexie, 'CREATE', snapshot);
         enqueueSyncOp({
+          key: `${spec.supabase}::${id}`,
           type: 'upsert',
-          spec,
-          id,
-          row: toSupabaseRow(spec, snapshot)
+          dexieTable: spec.dexie,
+          supabaseTable: spec.supabase,
+          order: spec.order,
+          recordId: id,
+          row: toSupabaseRow(spec, snapshot),
+          updatedAt: Date.now()
         });
       });
     });
@@ -566,10 +628,14 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
         if (!id) return;
         queueTableAuditEvent(spec.dexie, 'UPDATE', merged);
         enqueueSyncOp({
+          key: `${spec.supabase}::${id}`,
           type: 'upsert',
-          spec,
-          id,
-          row: toSupabaseRow(spec, merged)
+          dexieTable: spec.dexie,
+          supabaseTable: spec.supabase,
+          order: spec.order,
+          recordId: id,
+          row: toSupabaseRow(spec, merged),
+          updatedAt: Date.now()
         });
       });
     });
@@ -582,9 +648,13 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
         if (!id) return;
         queueTableAuditEvent(spec.dexie, 'DELETE', snapshot);
         enqueueSyncOp({
+          key: `${spec.supabase}::${id}`,
           type: 'delete',
-          spec,
-          id
+          dexieTable: spec.dexie,
+          supabaseTable: spec.supabase,
+          order: spec.order,
+          recordId: id,
+          updatedAt: Date.now()
         });
       });
     });
@@ -593,17 +663,19 @@ export function attachSupabaseSyncHooks(database: AllInDatabase): void {
 
 /**
  * Descarga todas las tablas desde Supabase e hidrata la caché local de Dexie.
- * Si no hay conexión o Supabase no está configurado, mantiene los datos locales (Offline-First).
+ * Si no hay conexión o quedan cambios offline sin poder subir, protege los datos locales.
  */
 export async function pullAllFromSupabase(database: AllInDatabase): Promise<boolean> {
+  dbRef = database;
   if (!isSupabaseConfigured || !supabase) return false;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
 
-  // Asegurar que no queden escrituras locales pendientes antes de hidratar desde la nube
-  await flushPendingSync();
+  await migrateLegacyLocalStorageQueue();
 
-  // Si aún quedaron cambios locales sin poder subir (ej. internet inestable), no sobreescribir Dexie
-  if (syncQueue.length > 0) return false;
+  // Subir primero cualquier cambio offline pendiente antes de hidratar desde la nube
+  const pushedCleanly = await flushPendingSync();
+  const remaining = await database.offlineSyncQueue.count();
+  if (!pushedCleanly || remaining > 0) return false;
 
   try {
     const results = await Promise.all(

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { attachSupabaseSyncHooks, pullAllFromSupabase } from '../lib/supabaseSync';
+import { attachAuditQueueDatabase, flushPendingAuditLogs } from '../lib/auditLogger';
 import type {
   Institution,
   User,
@@ -17,7 +18,9 @@ import type {
   PortfolioGrade,
   ScheduleItem,
   ConductIncident,
-  ParentAlert
+  ParentAlert,
+  AuditLogEntry,
+  OfflineSyncQueueRecord
 } from '../types';
 
 export class AllInDatabase extends Dexie {
@@ -38,6 +41,8 @@ export class AllInDatabase extends Dexie {
   schedules!: Table<ScheduleItem, string>;
   conductIncidents!: Table<ConductIncident, string>;
   parentAlerts!: Table<ParentAlert, string>;
+  offlineSyncQueue!: Table<OfflineSyncQueueRecord, string>;
+  offlineAuditQueue!: Table<AuditLogEntry, string>;
 
   constructor() {
     // Base limpia de producción (sin datos de demostración)
@@ -61,10 +66,16 @@ export class AllInDatabase extends Dexie {
       conductIncidents: 'id, studentId, groupId, periodId, date, faultLevel',
       parentAlerts: 'id, institutionId, studentId, groupId, category, status, createdAt'
     });
+    // v2: Colas offline persistentes en IndexedDB (sin límite de 5MB de localStorage)
+    this.version(2).stores({
+      offlineSyncQueue: 'key, order, updatedAt',
+      offlineAuditQueue: 'id, createdAt'
+    });
   }
 }
 
 export const db = new AllInDatabase();
+attachAuditQueueDatabase(db);
 attachSupabaseSyncHooks(db);
 
 const CLEAN_BOOT_FLAG = 'allin_prod_clean_v1';
@@ -96,10 +107,11 @@ export async function seedDatabaseIfEmpty() {
     localStorage.setItem(CLEAN_BOOT_FLAG, 'true');
   }
 
-  // En el arranque inicial, hidratar desde Supabase una sola vez
+  // En el arranque inicial, hidratar desde Supabase una sola vez y subir auditoría offline pendiente
   if (!hasBootstrappedCloud) {
     hasBootstrappedCloud = true;
     await pullAllFromSupabase(db);
+    void flushPendingAuditLogs();
   }
 
   // Asegurar únicamente el usuario Desarrollador inicial si no existe ninguno
