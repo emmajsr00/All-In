@@ -68,6 +68,7 @@ import {
 } from '../utils/excelExport';
 import { formatDateDMY } from '../utils/dateUtils';
 import { db } from '../db';
+import { IS_DEMO_MODE } from '../lib/appMode';
 import { downloadElementAsPDF, printElement } from '../utils/pdfExport';
 import { PeriodDatesModal } from './PeriodDatesModal';
 import { AddStudentModal } from './AddStudentModal';
@@ -1037,6 +1038,226 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
   const dossierPrintRef = useRef<HTMLDivElement>(null);
   const [isDownloadingDossier, setIsDownloadingDossier] = useState(false);
+  const [isFillingDemoGrades, setIsFillingDemoGrades] = useState(false);
+
+  // Exclusivo MODO DEMO: genera notas y asistencias realistas al azar para I y II Periodo
+  const handleFillRandomDemoGrades = async () => {
+    if (!IS_DEMO_MODE || students.length === 0 || isFillingDemoGrades) return;
+    if (!window.confirm(`¿Generar notas, asistencias y cotidiano al azar en I y II Periodo para los ${students.length} estudiantes de ${subject.name}?`)) {
+      return;
+    }
+
+    setIsFillingDemoGrades(true);
+    try {
+      const periodsList: Array<'I_PERIODO' | 'II_PERIODO'> = ['I_PERIODO', 'II_PERIODO'];
+      const tarRubric = config.rubrics.find(r => r.key === 'tareas');
+      const evaRubric = config.rubrics.find(r => r.key === 'evaluaciones');
+      const proRubric = config.rubrics.find(r => r.key === 'proyectos');
+      const porRubric = config.rubrics.find(r => r.key === 'portafolio');
+
+      const nextTaskDefs = [...(config.taskDefinitions || [])];
+      const nextExamDefs = [...(config.examDefinitions || [])];
+      const nextProjDefs = [...(config.projectDefinitions || [])];
+      let configChanged = false;
+
+      for (const pId of periodsList) {
+        if (tarRubric?.enabled && tarRubric.percentage > 0) {
+          const existing = nextTaskDefs.filter(t => (t.periodId || 'I_PERIODO') === pId);
+          if (existing.length === 0) {
+            const half = Number((tarRubric.percentage / 2).toFixed(2));
+            const rest = Number((tarRubric.percentage - half).toFixed(2));
+            nextTaskDefs.push(
+              { id: `demo-t1-${assignment.id}-${pId}`, number: 1, title: `Tarea 1 (${pId === 'I_PERIODO' ? 'I P' : 'II P'})`, percentage: half, periodId: pId, totalPoints: 20, scoringMode: 'POINTS' },
+              { id: `demo-t2-${assignment.id}-${pId}`, number: 2, title: `Tarea 2 (${pId === 'I_PERIODO' ? 'I P' : 'II P'})`, percentage: rest, periodId: pId, totalPoints: 20, scoringMode: 'POINTS' }
+            );
+            configChanged = true;
+          }
+        }
+        if (evaRubric?.enabled && evaRubric.percentage > 0) {
+          const existing = nextExamDefs.filter(e => (e.periodId || 'I_PERIODO') === pId);
+          if (existing.length === 0) {
+            const part1 = Number((evaRubric.percentage * 0.45).toFixed(2));
+            const part2 = Number((evaRubric.percentage - part1).toFixed(2));
+            nextExamDefs.push(
+              { id: `demo-e1-${assignment.id}-${pId}`, number: 1, title: `I Prueba (${pId === 'I_PERIODO' ? 'I P' : 'II P'})`, percentage: part1, periodId: pId, totalPoints: 40, scoringMode: 'POINTS' },
+              { id: `demo-e2-${assignment.id}-${pId}`, number: 2, title: `II Prueba (${pId === 'I_PERIODO' ? 'I P' : 'II P'})`, percentage: part2, periodId: pId, totalPoints: 50, scoringMode: 'POINTS' }
+            );
+            configChanged = true;
+          }
+        }
+        if (proRubric?.enabled && proRubric.percentage > 0) {
+          const existing = nextProjDefs.filter(p => (p.periodId || 'I_PERIODO') === pId);
+          if (existing.length === 0) {
+            nextProjDefs.push({
+              id: `demo-p1-${assignment.id}-${pId}`,
+              number: 1,
+              title: `Proyecto (${pId === 'I_PERIODO' ? 'I P' : 'II P'})`,
+              percentage: proRubric.percentage,
+              periodId: pId,
+              totalPoints: 30,
+              scoringMode: 'POINTS'
+            });
+            configChanged = true;
+          }
+        }
+      }
+
+      if (configChanged) {
+        await db.evaluationConfigs.put({
+          ...config,
+          taskDefinitions: nextTaskDefs,
+          examDefinitions: nextExamDefs,
+          projectDefinitions: nextProjDefs
+        });
+      }
+
+      const randFactor = (isStruggling: boolean) => {
+        const min = isStruggling ? 0.48 : 0.72;
+        const max = isStruggling ? 0.72 : 1.0;
+        return min + Math.random() * (max - min);
+      };
+
+      const newSessions: ClassSession[] = [];
+      const newDetails: SessionStudentDetail[] = [];
+      const newTasks: TaskGrade[] = [];
+      const newExams: ExamGrade[] = [];
+      const newProjects: ProjectGrade[] = [];
+      const newPortfolios: PortfolioGrade[] = [];
+
+      const existingSess = await db.classSessions.where('assignmentId').equals(assignment.id).toArray();
+
+      for (const pId of periodsList) {
+        const periodSess = existingSess.filter(s => (s.periodId || 'I_PERIODO') === pId);
+        let sessionsToFill = periodSess;
+
+        if (periodSess.length === 0) {
+          const sampleDates = pId === 'I_PERIODO'
+            ? ['2026-03-04', '2026-03-18', '2026-04-08']
+            : ['2026-07-22', '2026-08-12', '2026-09-02'];
+          sessionsToFill = sampleDates.map((d, i) => ({
+            id: `demo-sess-${assignment.id}-${pId}-${i + 1}`,
+            assignmentId: assignment.id,
+            periodId: pId,
+            date: d,
+            lessonsCount: 2,
+            topic: `Clase demostrativa ${i + 1} (${pId === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'})`
+          }));
+          newSessions.push(...sessionsToFill);
+        }
+
+        const pTasks = nextTaskDefs.filter(t => (t.periodId || 'I_PERIODO') === pId);
+        const pExams = nextExamDefs.filter(e => (e.periodId || 'I_PERIODO') === pId);
+        const pProjects = nextProjDefs.filter(p => (p.periodId || 'I_PERIODO') === pId);
+
+        students.forEach((st, idx) => {
+          const isStruggling = idx % 6 === 4; // ~16% con rendimiento bajo realista
+
+          sessionsToFill.forEach((sess, sIdx) => {
+            const roll = Math.random();
+            const att: SessionStudentDetail['attendance'] =
+              isStruggling && sIdx === 1
+                ? 'UNEXCUSED_ABSENCE'
+                : roll < 0.06
+                ? 'UNEXCUSED_ABSENCE'
+                : roll < 0.12
+                ? 'TARDY'
+                : 'PRESENT';
+            const cot: 0 | 1 | 2 | 3 =
+              att === 'UNEXCUSED_ABSENCE'
+                ? 0
+                : isStruggling
+                ? (Math.random() < 0.55 ? 1 : 2)
+                : (Math.random() < 0.28 ? 2 : 3);
+
+            newDetails.push({
+              id: `dtl-${sess.id}-${st.id}`,
+              sessionId: sess.id,
+              studentId: st.id,
+              attendance: att,
+              cotidianoLevel: cot
+            });
+          });
+
+          pTasks.forEach(tDef => {
+            const f = randFactor(isStruggling);
+            const totalPts = tDef.totalPoints || 20;
+            const pct = Number((tDef.percentage * f).toFixed(2));
+            const pts = Number((totalPts * f).toFixed(1));
+            newTasks.push({
+              id: `tg-${st.id}-${tDef.id}-${pId}`,
+              assignmentId: assignment.id,
+              studentId: st.id,
+              periodId: pId,
+              taskId: tDef.id,
+              taskNumber: tDef.number,
+              percentageEarned: pct,
+              pointsEarned: pts
+            });
+          });
+
+          pExams.forEach(eDef => {
+            const f = randFactor(isStruggling);
+            const totalPts = eDef.totalPoints || 50;
+            const pct = Number((eDef.percentage * f).toFixed(2));
+            const pts = Number((totalPts * f).toFixed(1));
+            newExams.push({
+              id: `eg-${st.id}-${eDef.id}-${pId}`,
+              assignmentId: assignment.id,
+              studentId: st.id,
+              periodId: pId,
+              examId: eDef.id,
+              examNumber: eDef.number,
+              percentageEarned: pct,
+              pointsEarned: pts
+            });
+          });
+
+          pProjects.forEach(pDef => {
+            const f = randFactor(isStruggling);
+            const totalPts = pDef.totalPoints || 30;
+            const pct = Number((pDef.percentage * f).toFixed(2));
+            const pts = Number((totalPts * f).toFixed(1));
+            newProjects.push({
+              id: `pg-${st.id}-${pDef.id}-${pId}`,
+              assignmentId: assignment.id,
+              studentId: st.id,
+              periodId: pId,
+              projectId: pDef.id,
+              projectNumber: pDef.number,
+              percentageEarned: pct,
+              pointsEarned: pts
+            });
+          });
+
+          if (porRubric?.enabled && porRubric.percentage > 0) {
+            const f = randFactor(isStruggling);
+            newPortfolios.push({
+              id: `pfg-${st.id}-${assignment.id}-${pId}`,
+              assignmentId: assignment.id,
+              studentId: st.id,
+              periodId: pId,
+              percentageEarned: Number((porRubric.percentage * f).toFixed(2)),
+              pointsEarned: Number((100 * f).toFixed(1))
+            });
+          }
+        });
+      }
+
+      if (newSessions.length > 0) await db.classSessions.bulkPut(newSessions);
+      if (newDetails.length > 0) await db.sessionDetails.bulkPut(newDetails);
+      if (newTasks.length > 0) await db.taskGrades.bulkPut(newTasks);
+      if (newExams.length > 0) await db.examGrades.bulkPut(newExams);
+      if (newProjects.length > 0) await db.projectGrades.bulkPut(newProjects);
+      if (newPortfolios.length > 0) await db.portfolioGrades.bulkPut(newPortfolios);
+
+      onDataChanged();
+    } catch (err) {
+      console.error('Error llenando notas demo:', err);
+      alert('No se pudieron generar las notas de prueba.');
+    } finally {
+      setIsFillingDemoGrades(false);
+    }
+  };
 
   const handleDownloadDossierPDF = async () => {
     if (!dossierPrintRef.current || !selectedStudentComputed) return;
@@ -1474,6 +1695,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               <Users size={14} color="#4f46e5" />
               <span>Boletines Masivos</span>
             </button>
+            {IS_DEMO_MODE && (
+              <button
+                type="button"
+                onClick={() => void handleFillRandomDemoGrades()}
+                disabled={isFillingDemoGrades || students.length === 0}
+                className="btn btn-sm"
+                style={{
+                  width: '100%',
+                  justifyContent: 'flex-start',
+                  gap: '7px',
+                  fontSize: '0.76rem',
+                  fontWeight: 800,
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  color: '#d97706',
+                  border: '1px solid rgba(245, 158, 11, 0.35)'
+                }}
+                title="Exclusivo Modo Demo: rellena asistencia, cotidiano, tareas y exámenes al azar en I y II Periodo"
+              >
+                <Sparkles size={14} />
+                <span>{isFillingDemoGrades ? 'Llenando...' : '🎲 Llenar Notas Demo'}</span>
+              </button>
+            )}
           </div>
         </aside>
 
