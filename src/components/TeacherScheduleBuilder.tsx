@@ -1333,7 +1333,7 @@ export const TeacherScheduleBuilder: React.FC<TeacherScheduleBuilderProps> = ({
         </div>
       ) : (
         /* Grid Principal: Paleta de Asignaciones (Izquierda) + Matriz Semanal (Derecha) */
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 340px) 1fr', gap: '20px' }}>
+        <div className="schedule-split-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 340px) 1fr', gap: '20px' }}>
 
           {/* COLUMNA IZQUIERDA: PALETA DE ASIGNACIONES */}
           <div className="glass-panel no-print" style={{

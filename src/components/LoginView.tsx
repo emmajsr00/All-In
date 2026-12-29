@@ -94,11 +94,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: '100dvh',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: '20px',
+      padding: 'max(68px, env(safe-area-inset-top, 20px)) 16px max(20px, env(safe-area-inset-bottom, 20px)) 16px',
       position: 'relative',
       overflow: 'hidden',
       background: 'var(--bg-main)'
@@ -107,7 +107,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <StudentAnimatedBackdrop variant="fullscreen" />
 
       {/* Botones Flotantes Superiores (Instalar App + Tema) */}
-      <div style={{ position: 'absolute', top: '20px', right: '20px', display: 'flex', alignItems: 'center', gap: '10px', zIndex: 2 }}>
+      <div style={{ position: 'absolute', top: 'max(14px, env(safe-area-inset-top, 14px))', right: '16px', display: 'flex', alignItems: 'center', gap: '10px', zIndex: 2 }}>
         {installPrompt && (
           <button
             type="button"
@@ -149,7 +149,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </div>
 
       {/* Contenedor Principal de Login */}
-      <div className="glass-panel" style={{
+      <div className="glass-panel login-card" style={{
         width: '100%',
         maxWidth: '460px',
         padding: '36px 32px',

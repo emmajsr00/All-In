@@ -433,17 +433,18 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header style={{
+    <header className="app-header" style={{
       position: 'sticky',
       top: 0,
       zIndex: 40,
       backdropFilter: 'blur(16px)',
+      WebkitBackdropFilter: 'blur(16px)',
       backgroundColor: isDarkMode ? 'rgba(11, 15, 25, 0.88)' : 'rgba(255, 255, 255, 0.92)',
       borderBottom: `1px solid ${isDarkMode ? '#1f293d' : '#e2e8f0'}`,
       padding: '10px 24px',
       width: '100%'
     }}>
-      <div style={{
+      <div className="app-header-inner" style={{
         width: '100%',
         display: 'flex',
         alignItems: 'center',
@@ -452,11 +453,11 @@ export const Header: React.FC<HeaderProps> = ({
         gap: '12px'
       }}>
         {/* Toggle Sidebar Button & Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="app-header-left" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
           {onToggleSidebar && (
             <button
               onClick={onToggleSidebar}
-              className="btn btn-sm btn-secondary"
+              className="btn btn-sm btn-secondary header-menu-btn"
               style={{
                 padding: '8px 10px',
                 borderRadius: '10px',
@@ -464,17 +465,19 @@ export const Header: React.FC<HeaderProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                borderColor: 'rgba(79, 70, 229, 0.25)'
+                borderColor: 'rgba(79, 70, 229, 0.25)',
+                flexShrink: 0
               }}
               title={isSidebarCollapsed ? "Expandir menú lateral" : "Colapsar menú lateral"}
+              aria-label="Abrir o cerrar menú lateral"
             >
               <Menu size={18} color="var(--primary-600)" />
             </button>
           )}
 
           {/* Brand & Institution Info */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={onNavigateHome}>
-            <div style={{
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer', minWidth: 0 }} onClick={onNavigateHome}>
+            <div className="header-logo-box" style={{
               width: '58px',
               height: '38px',
               borderRadius: '10px',
@@ -489,12 +492,12 @@ export const Header: React.FC<HeaderProps> = ({
             }}>
               <img src="/logo.png" alt="ALL-IN" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>
+                <span className="header-brand-title" style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
                   ALL<span style={{ color: '#4f46e5' }}>-IN</span>
                 </span>
-                <span className="badge" style={{
+                <span className="badge header-inst-badge" style={{
                   background: instBadge.bg,
                   color: instBadge.color,
                   border: `1px solid ${instBadge.border}`,
@@ -504,19 +507,19 @@ export const Header: React.FC<HeaderProps> = ({
                   {instBadge.label}
                 </span>
               </div>
-              <div style={{ fontSize: '0.8rem', color: isDarkMode ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>{currentInstitution?.name || 'Sistema Global'}</span>
-                {currentInstitution?.circuit && <span>• Circuito {currentInstitution.circuit}</span>}
+              <div className="header-brand-subtitle" style={{ fontSize: '0.8rem', color: isDarkMode ? '#94a3b8' : '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentInstitution?.name || 'Sistema Global'}</span>
+                {currentInstitution?.circuit && <span className="header-hide-mobile">• Circuito {currentInstitution.circuit}</span>}
               </div>
             </div>
           </div>
         </div>
 
         {/* Right side controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <div className="app-header-right" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           {/* Indicador y reinicio rápido EXCLUSIVO de Modo Demo */}
           {IS_DEMO_MODE && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div className="header-demo-group" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span
                 className="badge"
                 style={{
@@ -529,7 +532,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
                 title="Entorno de demostración aislado en tu navegador"
               >
-                🧪 MODO DEMO
+                🧪 <span className="header-hide-xs">MODO </span>DEMO
               </span>
               <button
                 type="button"
@@ -538,7 +541,7 @@ export const Header: React.FC<HeaderProps> = ({
                     void resetDemoDatabase();
                   }
                 }}
-                className="btn btn-sm btn-secondary"
+                className="btn btn-sm btn-secondary header-hide-mobile"
                 style={{
                   fontSize: '0.73rem',
                   fontWeight: 700,
@@ -604,7 +607,7 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <Wifi size={13} />
             )}
-            <span>
+            <span className="header-sync-label">
               {!isOnline
                 ? syncStatus.pendingCount > 0
                   ? `Sin Conexión • ${syncStatus.pendingCount} pend.`
@@ -639,12 +642,12 @@ export const Header: React.FC<HeaderProps> = ({
               title="Instalar ALL-IN en tu computadora o celular para abrirlo incluso sin internet"
             >
               <Smartphone size={13} />
-              <span>Instalar App</span>
+              <span className="header-hide-xs">Instalar App</span>
             </button>
           )}
 
           {/* Botón Respaldo Express 1-Clic */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div className="header-backup-group" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <button
               onClick={handleExpressBackup}
               disabled={isBackingUp}
@@ -705,7 +708,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* INSTITUTION SWITCHER: Solo para Desarrollador en la barra superior */}
           {currentUser.role === 'DEVELOPER' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="header-dev-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               {onGoToDeveloperPanel && (
                 <button
                   onClick={onGoToDeveloperPanel}
@@ -721,7 +724,7 @@ export const Header: React.FC<HeaderProps> = ({
                   title="Panel de Control Maestro para crear Instituciones y Usuarios"
                 >
                   <Code2 size={15} color="#ec4899" />
-                  <span>Panel Desarrollador</span>
+                  <span className="header-hide-mobile">Panel Desarrollador</span>
                 </button>
               )}
 
@@ -775,7 +778,7 @@ export const Header: React.FC<HeaderProps> = ({
               cursor: 'pointer',
               transition: 'all 0.15s ease'
             }}
-            className="hover-lift"
+            className="hover-lift header-profile-pill"
             title="Haz clic para gestionar tu foto de perfil"
           >
             <div style={{
@@ -802,7 +805,7 @@ export const Header: React.FC<HeaderProps> = ({
                 currentUser.name.charAt(0).toUpperCase()
               )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div className="header-user-meta" style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.2 }}>
                 {currentUser.name}
               </span>
@@ -818,6 +821,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="btn btn-secondary btn-sm"
             style={{ width: '36px', height: '36px', padding: 0, borderRadius: '10px' }}
             title={isDarkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            aria-label={isDarkMode ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
           >
             {isDarkMode ? <Sun size={17} color="#fbbf24" /> : <Moon size={17} color="#6366f1" />}
           </button>
@@ -825,7 +829,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Logout button */}
           <button
             onClick={onLogout}
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm header-logout-btn"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -837,9 +841,10 @@ export const Header: React.FC<HeaderProps> = ({
               color: '#ef4444'
             }}
             title="Cerrar Sesión"
+            aria-label="Cerrar Sesión"
           >
             <LogOut size={15} />
-            <span>Salir</span>
+            <span className="header-btn-label">Salir</span>
           </button>
         </div>
       </div>

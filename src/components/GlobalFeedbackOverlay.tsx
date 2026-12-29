@@ -65,6 +65,7 @@ const ToastCard: React.FC<{ item: ToastItem }> = ({ item }) => {
       aria-live="polite"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      className="allin-toast-card"
       style={{
         position: 'relative',
         overflow: 'hidden',
@@ -225,10 +226,10 @@ export const GlobalFeedbackOverlay: React.FC = () => {
       {/* Pila Flotante de Notificaciones (Toasts) */}
       {toasts.length > 0 && (
         <div
-          className="no-print"
+          className="no-print allin-toast-stack"
           style={{
             position: 'fixed',
-            top: '18px',
+            top: 'max(18px, env(safe-area-inset-top, 18px))',
             right: '18px',
             zIndex: 99998,
             display: 'flex',

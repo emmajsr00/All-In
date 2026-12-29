@@ -69,7 +69,24 @@ export const App: React.FC = () => {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('allin_sidebar_collapsed') === 'true';
   });
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(max-width: 900px)').matches;
+  });
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [manageInstitutionTrigger, setManageInstitutionTrigger] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 900px)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setIsMobileViewport(e.matches);
+      if (!e.matches) setIsMobileDrawerOpen(false);
+    };
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   // Core entities
   const [allUsers, setAllUsers] = useState<User[]>([]);
@@ -485,57 +502,77 @@ export const App: React.FC = () => {
   ).length;
   const hasAnySidebar = !selectedAssignment && (currentUser.role === 'TEACHER' || isDeveloperViewActive || isDirectorViewActive);
 
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'row' }}>
-      {/* Menú Lateral Pro para Docentes (oculto durante calificación completa de grupo) */}
-      {currentUser.role === 'TEACHER' && !selectedAssignment && (
+  const renderActiveSidebar = () => {
+    if (currentUser.role === 'TEACHER' && !selectedAssignment) {
+      return (
         <TeacherSidebar
           currentUser={currentUser}
           currentInstitution={currentInstitution}
           activeTab={teacherActiveTab}
           onSelectTab={(tab) => {
             setTeacherActiveTab(tab);
+            setIsMobileDrawerOpen(false);
             if (tab === 'schedule') {
               setIsScheduleOpen(true);
             }
           }}
           onChangeInstitution={() => {
+            setIsMobileDrawerOpen(false);
             setTeacherSelectedInstitutionId(null);
             localStorage.removeItem('allin_teacher_active_inst_id');
             sessionStorage.removeItem('allin_teacher_active_inst_id');
             handleSelectAssignment(null);
           }}
-          isCollapsed={isSidebarCollapsed}
-          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+          isCollapsed={isMobileViewport ? false : isSidebarCollapsed}
+          onToggleCollapse={() => {
+            if (isMobileViewport) {
+              setIsMobileDrawerOpen(false);
+            } else {
+              setIsSidebarCollapsed(prev => !prev);
+            }
+          }}
           isIndependent={
             currentInstitution.type === 'INDEPENDENT' ||
             currentUser.institutionId === 'inst-indep-01' ||
             currentInstitution.ownerTeacherId === currentUser.id
           }
           sectionsCount={teacherActiveSectionsCount}
-          onLogout={handleLogout}
+          onLogout={() => {
+            setIsMobileDrawerOpen(false);
+            handleLogout();
+          }}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
         />
-      )}
+      );
+    }
 
-      {/* Menú Lateral Pro para Administración Institucional y Modo Desarrollador */}
-      {(isDeveloperViewActive || isDirectorViewActive) && (
+    if (isDeveloperViewActive || isDirectorViewActive) {
+      return (
         <AdminSidebar
           mode={isDeveloperViewActive ? 'DEVELOPER' : 'DIRECTOR'}
           currentUser={currentUser}
           currentInstitution={currentInstitution}
           allInstitutions={userAllowedInstitutions}
           directorActiveTab={directorActiveTab}
-          onSelectDirectorTab={(tab) => setDirectorActiveTab(tab)}
+          onSelectDirectorTab={(tab) => {
+            setDirectorActiveTab(tab);
+            setIsMobileDrawerOpen(false);
+          }}
           groupsCount={institutionGroups.length}
           studentsCount={institutionStudentsCount}
           assignmentsCount={institutionAssignments.length}
           staffCount={institutionStaffCount}
           unitPlural={currentInstitution?.type === 'UNIVERSITY' ? 'Grupos' : 'Secciones'}
-          onOpenManageInstitution={() => setManageInstitutionTrigger(prev => prev + 1)}
+          onOpenManageInstitution={() => {
+            setIsMobileDrawerOpen(false);
+            setManageInstitutionTrigger(prev => prev + 1);
+          }}
           developerActiveTab={developerActiveTab}
-          onSelectDeveloperTab={(tab) => setDeveloperActiveTab(tab)}
+          onSelectDeveloperTab={(tab) => {
+            setDeveloperActiveTab(tab);
+            setIsMobileDrawerOpen(false);
+          }}
           usersCount={allUsers.length}
           activeMembershipsCount={activeMembershipsCount}
           onSelectInstitution={(instId) => {
@@ -544,22 +581,65 @@ export const App: React.FC = () => {
             localStorage.setItem('allin_teacher_active_inst_id', instId);
             sessionStorage.setItem('allin_teacher_active_inst_id', instId);
             setIsDeveloperPanelActive(false);
+            setIsMobileDrawerOpen(false);
             handleSelectAssignment(null);
           }}
           onGoToDeveloperPanel={() => {
             setIsDeveloperPanelActive(true);
+            setIsMobileDrawerOpen(false);
             handleSelectAssignment(null);
           }}
-          isCollapsed={isSidebarCollapsed}
-          onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-          onLogout={handleLogout}
+          isCollapsed={isMobileViewport ? false : isSidebarCollapsed}
+          onToggleCollapse={() => {
+            if (isMobileViewport) {
+              setIsMobileDrawerOpen(false);
+            } else {
+              setIsSidebarCollapsed(prev => !prev);
+            }
+          }}
+          onLogout={() => {
+            setIsMobileDrawerOpen(false);
+            handleLogout();
+          }}
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
         />
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div className="app-shell" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'row' }}>
+      {/* En escritorio: sidebar fijo lateral. En móvil (<900px): drawer deslizable con fondo difuminado */}
+      {hasAnySidebar && !isMobileViewport && renderActiveSidebar()}
+
+      {hasAnySidebar && isMobileViewport && isMobileDrawerOpen && (
+        <div
+          className="no-print mobile-drawer-backdrop"
+          onClick={() => setIsMobileDrawerOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(15, 23, 42, 0.6)',
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)',
+            display: 'flex'
+          }}
+        >
+          <div
+            className="mobile-drawer-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{ height: '100dvh', maxWidth: '86vw' }}
+          >
+            {renderActiveSidebar()}
+          </div>
+        </div>
       )}
 
       {/* Contenedor Principal */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, height: '100vh', overflowY: 'auto' }}>
+      <div className="app-shell-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, height: '100dvh', overflowY: 'auto' }}>
         {/* Top Header */}
         <Header
           currentUser={currentUser}
@@ -589,18 +669,33 @@ export const App: React.FC = () => {
           }}
           isDeveloperPanelActive={isDeveloperPanelActive}
           onUserDataChanged={loadAppData}
-          onToggleSidebar={hasAnySidebar ? () => setIsSidebarCollapsed(prev => !prev) : undefined}
-          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={
+            hasAnySidebar
+              ? () => {
+                  if (isMobileViewport) {
+                    setIsMobileDrawerOpen(prev => !prev);
+                  } else {
+                    setIsSidebarCollapsed(prev => !prev);
+                  }
+                }
+              : undefined
+          }
+          isSidebarCollapsed={isMobileViewport ? !isMobileDrawerOpen : isSidebarCollapsed}
         />
 
         {/* Main Content Area */}
-        <main style={{
-          flex: 1,
-          maxWidth: '100%',
-          width: '100%',
-          margin: '0 auto',
-          padding: selectedAssignment ? '14px 16px 60px' : '24px 28px 60px'
-        }}>
+        <main
+          className="app-main-area"
+          style={{
+            flex: 1,
+            maxWidth: '100%',
+            width: '100%',
+            margin: '0 auto',
+            padding: isMobileViewport
+              ? (selectedAssignment ? '10px 10px 72px' : '14px 12px 72px')
+              : (selectedAssignment ? '14px 16px 60px' : '24px 28px 60px')
+          }}
+        >
           {/* VISTA 1: Panel Desarrollador (Master) */}
           {isDeveloperViewActive ? (
             <DeveloperView

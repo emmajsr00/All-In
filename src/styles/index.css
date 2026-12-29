@@ -640,3 +640,250 @@ input[type="number"].clean-number {
     transform: scale(1) translateY(0);
   }
 }
+
+/* ============================================================================
+   LAYOUT DE ESPACIO DE TRABAJO Y ADAPTACIÓN MÓVIL (RESPONSIVE / PWA)
+   ============================================================================ */
+html {
+  scroll-padding-top: 76px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: rgba(79, 70, 229, 0.14);
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+.workspace-main-grid {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.workspace-sidebar {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 80px;
+}
+
+.workspace-sidebar-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@keyframes allinDrawerSlideIn {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Scroll táctil suave para tablas y contenedores deslizables */
+.table-scroll-x,
+[style*="overflowX: 'auto'"],
+[style*="overflow-x: auto"] {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Tablets y móviles en horizontal (<= 960px): colapsar sidebars internos en barra superior deslizable */
+@media (max-width: 960px) {
+  .workspace-main-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .workspace-sidebar {
+    position: static;
+    top: auto;
+    padding: 8px;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .workspace-sidebar-header,
+  .workspace-sidebar-footer {
+    display: none !important;
+  }
+
+  .workspace-sidebar-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px;
+  }
+
+  .workspace-sidebar-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .workspace-nav-btn {
+    padding: 8px 12px !important;
+    font-size: 0.8rem !important;
+  }
+
+  .individual-dossier-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+
+  .individual-dossier-grid > .glass-panel:first-child {
+    max-height: 220px !important;
+  }
+
+  .schedule-split-grid {
+    grid-template-columns: 1fr !important;
+    padding: 12px !important;
+    gap: 14px !important;
+  }
+}
+
+/* Teléfonos (<= 768px): cabecera compacta en una línea, safe-areas y modales cómodos */
+@media (max-width: 768px) {
+  .app-header {
+    padding: max(8px, env(safe-area-inset-top, 8px)) 12px 8px 12px !important;
+  }
+
+  .app-header-inner {
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+
+  .app-header-left {
+    gap: 8px !important;
+  }
+
+  .app-header-right {
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    flex-shrink: 0;
+  }
+
+  .header-logo-box {
+    width: 42px !important;
+    height: 30px !important;
+    border-radius: 8px !important;
+  }
+
+  .header-brand-title {
+    font-size: 1.05rem !important;
+  }
+
+  .header-inst-badge,
+  .header-brand-subtitle,
+  .header-backup-group,
+  .header-user-meta,
+  .header-btn-label,
+  .header-hide-mobile {
+    display: none !important;
+  }
+
+  .header-profile-pill {
+    padding: 3px !important;
+    border-radius: 12px !important;
+  }
+
+  .header-logout-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+
+  .header-dev-controls select {
+    max-width: 110px;
+    font-size: 0.74rem !important;
+  }
+
+  .hub-header {
+    padding: max(10px, env(safe-area-inset-top, 10px)) 14px 10px 14px !important;
+  }
+
+  .workspace-top-bar {
+    padding: 12px 14px !important;
+    gap: 10px !important;
+  }
+
+  .workspace-period-bar {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .modal-overlay {
+    padding: 8px !important;
+  }
+
+  .modal-content {
+    max-height: 94dvh !important;
+    border-radius: 16px !important;
+  }
+
+  .allin-toast-stack {
+    top: max(10px, env(safe-area-inset-top, 10px)) !important;
+    right: 12px !important;
+    left: 12px !important;
+    max-width: none !important;
+  }
+
+  .allin-toast-card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Evitar auto-zoom en iOS Safari al enfocar campos de formulario (sin inflar celdas numéricas de tablas) */
+  input.input-field,
+  select.input-field,
+  textarea.input-field,
+  .login-card input {
+    font-size: 16px !important;
+  }
+}
+
+/* Teléfonos compactos (<= 480px) */
+@media (max-width: 480px) {
+  .header-hide-xs,
+  .header-sync-label {
+    display: none !important;
+  }
+
+  .header-dev-controls {
+    display: none !important;
+  }
+
+  .login-card {
+    padding: 24px 18px !important;
+    border-radius: 18px !important;
+  }
+
+  /* Colapsar grillas de formularios de 2 columnas en teléfonos pequeños (sin afectar documentos imprimibles) */
+  .modal-content:not(.printable-modal-card) [style*="grid-template-columns: 1fr 1fr"],
+  .modal-content:not(.printable-modal-card) [style*="grid-template-columns: 1.2fr 1fr"],
+  .modal-content:not(.printable-modal-card) [style*="grid-template-columns: 1fr 1.4fr"],
+  .modal-content:not(.printable-modal-card) [style*="grid-template-columns: 1fr 2fr"] {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Dispositivos táctiles: asegurar objetivos cómodos de toque sin deformar celdas de tablas */
+@media (pointer: coarse) {
+  .btn:not(.btn-sm) {
+    min-height: 44px;
+  }
+
+  .header-menu-btn,
+  .workspace-nav-btn {
+    min-height: 40px;
+  }
+}

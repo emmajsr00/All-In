@@ -836,7 +836,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
         </div>
 
         {/* Cuerpo Principal: Paleta Drag & Drop a la izquierda (solo si puede editar) + Matriz Semanal */}
-        <div style={{
+        <div className="schedule-split-grid" style={{
           display: 'grid',
           gridTemplateColumns: canEditSchedule ? 'minmax(280px, 320px) 1fr' : '1fr',
           gap: '18px',

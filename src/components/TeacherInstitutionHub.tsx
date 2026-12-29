@@ -76,7 +76,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
 
   return (
     <div style={{
-      minHeight: '100vh',
+      minHeight: '100dvh',
       display: 'flex',
       flexDirection: 'column',
       background: 'var(--bg-main)',
@@ -86,7 +86,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
     }}>
       <StudentAnimatedBackdrop variant="fullscreen" />
       {/* Barra Superior Minimalista */}
-      <header style={{
+      <header className="hub-header" style={{
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
@@ -95,7 +95,8 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
         background: 'var(--bg-card)',
         backdropFilter: 'blur(10px)',
         position: 'relative',
-        zIndex: 2
+        zIndex: 2,
+        gap: '10px'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
@@ -156,7 +157,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
                 {currentUser.name.charAt(0)}
               </div>
             )}
-            <div style={{ textAlign: 'left' }}>
+            <div className="header-user-meta" style={{ textAlign: 'left' }}>
               <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
                 {currentUser.name}
               </div>
@@ -192,7 +193,7 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
             title="Cerrar sesión"
           >
             <LogOut size={15} />
-            <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Salir</span>
+            <span className="header-btn-label" style={{ fontSize: '0.8rem', fontWeight: 600 }}>Salir</span>
           </button>
         </div>
       </header>
@@ -285,8 +286,8 @@ export const TeacherInstitutionHub: React.FC<TeacherInstitutionHubProps> = ({
           <div style={{
             display: 'grid',
             gridTemplateColumns: teacherLinkedInstitutions.length === 1
-              ? 'minmax(320px, 480px)'
-              : 'repeat(auto-fit, minmax(310px, 1fr))',
+              ? 'minmax(min(100%, 300px), 480px)'
+              : 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))',
             gap: '24px',
             width: '100%',
             justifyContent: 'center'

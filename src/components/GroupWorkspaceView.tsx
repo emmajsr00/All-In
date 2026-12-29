@@ -1417,7 +1417,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       )}
 
       {/* Top Header & Actions Bar */}
-      <div className="glass-panel no-print" style={{
+      <div className="glass-panel no-print workspace-top-bar" style={{
         padding: '16px 24px',
         display: 'flex',
         alignItems: 'center',
@@ -1425,7 +1425,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         flexWrap: 'wrap',
         gap: '12px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', minWidth: 0 }}>
           <button onClick={onBackToDashboard} className="btn btn-secondary btn-sm">
             <ArrowLeft size={16} />
             Volver al Panel
@@ -1446,14 +1446,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
 
         {/* SELECTOR DE PERIODOS CON BOTÓN DE FECHAS */}
-        <div style={{
+        <div className="workspace-period-bar" style={{
           display: 'flex',
           alignItems: 'center',
           background: 'var(--bg-main)',
           padding: '4px',
           borderRadius: '12px',
           border: '1px solid var(--border-subtle)',
-          gap: '4px'
+          gap: '4px',
+          flexWrap: 'wrap',
+          maxWidth: '100%'
         }}>
           <button
             onClick={() => {
@@ -1613,72 +1615,71 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       </div>
 
       {/* WORKSPACE LAYOUT: SIDEBAR IZQUIERDO + CONTENIDO DERECHO */}
-      <div className="workspace-main-grid" style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: '16px', alignItems: 'start' }}>
+      <div className="workspace-main-grid">
 
         {/* SIDEBAR LATERAL IZQUIERDO */}
-        <aside className="glass-panel no-print workspace-sidebar" style={{
-          padding: '10px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '6px',
-          position: 'sticky',
-          top: '80px'
-        }}>
-          <div style={{ padding: '8px 12px 10px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '4px' }}>
+        <aside className="glass-panel no-print workspace-sidebar">
+          <div className="workspace-sidebar-header" style={{ padding: '8px 12px 10px', borderBottom: '1px solid var(--border-subtle)', marginBottom: '4px' }}>
             <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Módulos de Calificación
             </div>
           </div>
 
-          {navMenuItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                border: '1px solid transparent',
-                background: activeTab === item.id ? 'var(--primary-gradient)' : 'transparent',
-                color: activeTab === item.id ? 'white' : 'var(--text-main)',
-                fontWeight: activeTab === item.id ? 700 : 600,
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                fontFamily: 'inherit',
-                textAlign: 'left'
-              }}
-              onMouseEnter={(e) => {
-                if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
-              }}
-              onMouseLeave={(e) => {
-                if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'transparent';
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {item.icon}
-                <span>{item.label}</span>
-              </div>
+          <div className="workspace-sidebar-tabs">
+            {navMenuItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className="workspace-nav-btn"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid transparent',
+                  background: activeTab === item.id ? 'var(--primary-gradient)' : 'transparent',
+                  color: activeTab === item.id ? 'white' : 'var(--text-main)',
+                  fontWeight: activeTab === item.id ? 700 : 600,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  fontFamily: 'inherit',
+                  textAlign: 'left',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap'
+                }}
+                onMouseEnter={(e) => {
+                  if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
+                }}
+                onMouseLeave={(e) => {
+                  if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'transparent';
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {item.icon}
+                  <span>{item.label}</span>
+                </div>
 
-              {item.badge && (
-                <span style={{
-                  fontSize: '0.72rem',
-                  padding: '2px 6px',
-                  borderRadius: '6px',
-                  background: activeTab === item.id ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-surface)',
-                  color: activeTab === item.id ? 'white' : 'var(--text-muted)',
-                  fontWeight: 700
-                }}>
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          ))}
+                {item.badge && (
+                  <span style={{
+                    fontSize: '0.72rem',
+                    padding: '2px 6px',
+                    borderRadius: '6px',
+                    background: activeTab === item.id ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-surface)',
+                    color: activeTab === item.id ? 'white' : 'var(--text-muted)',
+                    fontWeight: 700,
+                    marginLeft: '6px'
+                  }}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
 
           {/* Accesos rápidos de reportes */}
-          <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className="workspace-sidebar-footer" style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <button
               onClick={() => setShowPDFReportModal(true)}
               className="btn btn-secondary btn-sm"

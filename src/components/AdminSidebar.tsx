@@ -174,7 +174,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       style={{
         width: isCollapsed ? '74px' : '272px',
         minWidth: isCollapsed ? '74px' : '272px',
-        height: '100vh',
+        height: '100dvh',
         position: 'sticky',
         top: 0,
         background: 'var(--bg-card)',
@@ -183,6 +183,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         flexDirection: 'column',
         justifyContent: 'space-between',
         padding: isCollapsed ? '16px 8px' : '20px 16px',
+        paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))',
         transition: 'width 0.25s cubic-bezier(0.16, 1, 0.3, 1), padding 0.25s ease',
         zIndex: 50,
         boxShadow: 'var(--shadow-sm)',
