@@ -56,7 +56,8 @@ import {
   mergeAlertRules,
   countActiveAlertRules,
   computeSuggestedParentAlerts,
-  type SuggestedAlertItem
+  type SuggestedAlertItem,
+  type AlertBaselineSnapshot
 } from '../utils/alertEngine';
 import { printElement } from '../utils/pdfExport';
 import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
@@ -212,7 +213,11 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const [formSenderName, setFormSenderName] = useState<string>(currentUser.name || '');
   const [formIsManualMode, setFormIsManualMode] = useState<boolean>(true);
   const [formHasCustomText, setFormHasCustomText] = useState<boolean>(false);
-  const [formSourceSuggested, setFormSourceSuggested] = useState<{ id: string; signature: string } | null>(null);
+  const [formSourceSuggested, setFormSourceSuggested] = useState<{
+    id: string;
+    signature: string;
+    baselineSnapshot?: AlertBaselineSnapshot;
+  } | null>(null);
 
   // Boleta imprimible
   const [printingAlert, setPrintingAlert] = useState<ParentAlert | null>(null);
@@ -320,24 +325,106 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     setTimeout(() => setRulesSavedNotice(false), 2200);
   };
 
-  // Descartar / marcar como atendida una alerta detectada (se volverá a crear automáticamente si aumenta la acumulación)
-  const markSuggestedSignalHandled = async (alertId: string, signature: string, showNotice = false) => {
+  // Descartar o marcar como enviada una alerta detectada:
+  // - Al ENVIAR (resetBaseline presente): reinicia el contador de ese estudiante para que no vuelva a alertar
+  //   hasta acumular un nuevo bloque completo según el rango configurado (ej. otras 3 ausencias: 3 -> 6 -> 9).
+  // - Al DESCARTAR sin enviar (🗑️): solo oculta esa firma puntual; si mañana acumula 1 falta más, vuelve a avisar.
+  const markSuggestedSignalHandled = async (
+    alertId: string,
+    signature: string,
+    options: { showNotice?: boolean; resetBaseline?: AlertBaselineSnapshot } = {}
+  ) => {
+    const freshInst = await db.institutions.get(institutionId);
+    const baseRules = freshInst?.alertRules
+      ? mergeAlertRules(freshInst.alertRules, freshInst.email || institutionEmail)
+      : alertRules;
+
+    const nextSentBaselines = { ...(baseRules.sentBaselines || {}) };
+    const nextDismissed = { ...(baseRules.dismissedSignals || {}) };
+
+    if (options.resetBaseline) {
+      nextSentBaselines[alertId] = {
+        ...options.resetBaseline,
+        sentAt: new Date().toISOString()
+      };
+      delete nextDismissed[alertId];
+    } else {
+      nextDismissed[alertId] = signature;
+    }
+
     const updatedRules: ParentAlertAutoRules = {
-      ...alertRules,
-      dismissedSignals: {
-        ...(alertRules.dismissedSignals || {}),
-        [alertId]: signature
-      }
+      ...baseRules,
+      dismissedSignals: nextDismissed,
+      sentBaselines: nextSentBaselines
     };
     setAlertRules(updatedRules);
     await db.institutions.update(institutionId, { alertRules: updatedRules });
     if (onDataChanged) onDataChanged();
-    if (showNotice) {
+    if (options.showNotice) {
       notifyToast(
-        'Alerta descartada. Si el estudiante vuelve a registrar otra ausencia o cambio, la alerta se generará de nuevo automáticamente.',
+        'Alerta descartada. Como no fue enviada, si el estudiante vuelve a registrar otra ausencia o cambio, volverá a avisarte.',
         'info',
         'Alerta eliminada'
       );
+    }
+  };
+
+  // Si un docente envía una alerta guardada como "Pendiente" (o manual) desde el historial,
+  // también reiniciamos el contador de ese estudiante para esa materia/categoría.
+  const resetStudentBaselineFromAlert = async (alertItem: ParentAlert) => {
+    if (!alertItem.subjectId) return;
+    if (
+      alertItem.category !== 'ABSENCE' &&
+      alertItem.category !== 'LOW_COTIDIANO' &&
+      alertItem.category !== 'MISSING_TASK'
+    ) {
+      return;
+    }
+    const matchedAsgs = assignments.filter(
+      a => a.groupId === alertItem.groupId && a.subjectId === alertItem.subjectId
+    );
+    if (matchedAsgs.length === 0) return;
+    const asg = matchedAsgs[0];
+    const asgSessions = sessions.filter(s => s.assignmentId === asg.id);
+    const sessIds = new Set(asgSessions.map(s => s.id));
+    const stDets = sessionDetails.filter(
+      d => d.studentId === alertItem.studentId && sessIds.has(d.sessionId)
+    );
+
+    let alertId = '';
+    let snapshot: AlertBaselineSnapshot | undefined;
+
+    if (alertItem.category === 'ABSENCE') {
+      alertId = `ABS-${alertItem.studentId}-${alertItem.subjectId}`;
+      snapshot = {
+        unexcused: stDets.filter(d => d.attendance === 'UNEXCUSED_ABSENCE').length,
+        escapes: stDets.filter(d => d.attendance === 'LESSON_ESCAPE').length,
+        tardies: stDets.filter(d => d.attendance === 'TARDY').length
+      };
+    } else if (alertItem.category === 'LOW_COTIDIANO') {
+      alertId = `COT-${alertItem.studentId}-${alertItem.subjectId}`;
+      const lowCount = stDets.filter(d => {
+        if (d.cotidianoLevel === 0 && d.attendance === 'EXCUSED_ABSENCE') return false;
+        return d.cotidianoLevel <= alertRules.lowCotidiano.maxLevel;
+      }).length;
+      snapshot = { count: lowCount };
+    } else if (alertItem.category === 'MISSING_TASK') {
+      alertId = `TSK-${alertItem.studentId}-${alertItem.subjectId}`;
+      const cfg = evaluationConfigs.find(c => c.assignmentId === asg.id);
+      const asgTaskGrades = taskGrades.filter(t => t.assignmentId === asg.id);
+      const gradedTaskDefs = (cfg?.taskDefinitions || []).filter(td =>
+        asgTaskGrades.some(tg => tg.taskId === td.id)
+      );
+      const missingCount = gradedTaskDefs.filter(td => {
+        const tg = asgTaskGrades.find(g => g.studentId === alertItem.studentId && g.taskId === td.id);
+        if (!tg) return true;
+        return tg.percentageEarned <= 0 && (tg.pointsEarned === undefined || tg.pointsEarned <= 0);
+      }).length;
+      snapshot = { count: missingCount };
+    }
+
+    if (alertId && snapshot) {
+      await markSuggestedSignalHandled(alertId, '', { resetBaseline: snapshot });
     }
   };
 
@@ -577,7 +664,11 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     if (prefill) {
       setFormIsManualMode(false);
       setFormHasCustomText(true);
-      setFormSourceSuggested({ id: prefill.id, signature: prefill.signature });
+      setFormSourceSuggested({
+        id: prefill.id,
+        signature: prefill.signature,
+        baselineSnapshot: prefill.baselineSnapshot
+      });
       setFormGroupId(prefill.group.id);
       setFormStudentId(prefill.student.id);
       setFormSubjectId(prefill.subject?.id || '');
@@ -661,31 +752,54 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       ccEmail: ccJoined || undefined,
       category: formCategory,
       priority: formPriority,
-      status: sendMode === 'PENDING' ? 'PENDING' : 'SENT',
+      status: sendMode === 'WHATSAPP' ? 'SENT' : 'PENDING',
       title: formTitle.trim(),
       message: formMessage.trim(),
       guardianName: st?.guardianName,
       guardianContact: st?.parentContact,
       guardianEmail: st?.guardianEmail,
-      sentVia: sendMode === 'PENDING' ? undefined : sendMode,
+      sentVia: sendMode === 'WHATSAPP' ? 'WHATSAPP' : undefined,
       createdAt: nowIso,
-      sentAt: sendMode === 'PENDING' ? undefined : nowIso
+      sentAt: sendMode === 'WHATSAPP' ? nowIso : undefined
     };
 
     await db.parentAlerts.add(newAlert);
-    if (formSourceSuggested) {
-      await markSuggestedSignalHandled(formSourceSuggested.id, formSourceSuggested.signature, false);
-      setFormSourceSuggested(null);
-    }
-    await loadData();
-    if (onDataChanged) onDataChanged();
+    const sourceInfo = formSourceSuggested;
+    setFormSourceSuggested(null);
     setIsModalOpen(false);
     setActiveSubTab('HISTORY');
 
     if (sendMode === 'WHATSAPP') {
-      triggerWhatsApp(newAlert);
+      if (sourceInfo) {
+        await markSuggestedSignalHandled(sourceInfo.id, sourceInfo.signature, {
+          resetBaseline: sourceInfo.baselineSnapshot
+        });
+      } else {
+        await resetStudentBaselineFromAlert(newAlert);
+      }
+      await loadData();
+      if (onDataChanged) onDataChanged();
+      await triggerWhatsApp(newAlert);
     } else if (sendMode === 'EMAIL') {
-      triggerEmail(newAlert);
+      const sentOk = await triggerEmail(newAlert);
+      if (sentOk) {
+        if (sourceInfo) {
+          await markSuggestedSignalHandled(sourceInfo.id, sourceInfo.signature, {
+            resetBaseline: sourceInfo.baselineSnapshot
+          });
+        } else {
+          await resetStudentBaselineFromAlert(newAlert);
+        }
+      }
+      await loadData();
+      if (onDataChanged) onDataChanged();
+    } else {
+      // Guardado como borrador/pendiente sin enviar todavía: oculta la tarjeta duplicada sin reiniciar bloque
+      if (sourceInfo) {
+        await markSuggestedSignalHandled(sourceInfo.id, sourceInfo.signature);
+      }
+      await loadData();
+      if (onDataChanged) onDataChanged();
     }
   };
 
@@ -701,6 +815,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         sentVia: 'WHATSAPP',
         sentAt: new Date().toISOString()
       });
+      await resetStudentBaselineFromAlert(alertItem);
       await loadData();
       if (onDataChanged) onDataChanged();
     }
@@ -774,6 +889,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         ccEmail: savedCc || alertItem.ccEmail,
         sentAt: new Date().toISOString()
       });
+      await resetStudentBaselineFromAlert(alertItem);
       await loadData();
       if (onDataChanged) onDataChanged();
       notifyToast(
@@ -815,23 +931,36 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       ccEmail: ccJoined || undefined,
       category: item.category,
       priority: item.priority,
-      status: 'SENT',
+      status: channel === 'WHATSAPP' ? 'SENT' : 'PENDING',
       title: item.title,
       message: item.suggestedMessage,
       guardianName: item.student.guardianName,
       guardianContact: item.student.parentContact,
       guardianEmail: item.student.guardianEmail,
-      sentVia: channel,
+      sentVia: channel === 'WHATSAPP' ? 'WHATSAPP' : undefined,
       createdAt: nowIso,
-      sentAt: nowIso
+      sentAt: channel === 'WHATSAPP' ? nowIso : undefined
     };
     await db.parentAlerts.add(newAlert);
-    await markSuggestedSignalHandled(item.id, item.signature, false);
-    await loadData();
+
     if (channel === 'WHATSAPP') {
+      await markSuggestedSignalHandled(item.id, item.signature, {
+        resetBaseline: item.baselineSnapshot
+      });
+      await loadData();
       await triggerWhatsApp(newAlert);
     } else {
-      await triggerEmail(newAlert);
+      const sentOk = await triggerEmail(newAlert);
+      if (sentOk) {
+        await markSuggestedSignalHandled(item.id, item.signature, {
+          resetBaseline: item.baselineSnapshot
+        });
+        await loadData();
+      } else {
+        // Si falló o se canceló el envío de correo, no dejamos un borrador huérfano ni reiniciamos el contador
+        await db.parentAlerts.delete(newAlert.id);
+        await loadData();
+      }
     }
   };
 
@@ -1308,7 +1437,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                   />
                 </div>
                 <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                  Son acumulables entre clases (ej. 3 ausencias en distintas fechas disparan la alerta).
+                  Acumulables entre clases. Al enviar la alerta, el contador de ese estudiante se reinicia para avisar hasta el siguiente bloque (ej. 3, luego 6, 9…).
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
                   <span>Alertar a partir de tardías (0 = no alertar):</span>
@@ -1387,7 +1516,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                   />
                 </div>
                 <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                  Acumulable (ej. 5 clases acumuladas con 1 o 0). Omite los 0 por ausencias justificadas.
+                  Acumulable por bloques (al enviar se reinicia el contador de ese estudiante). Omite los 0 por ausencias justificadas.
                 </span>
               </div>
             </div>
@@ -2005,7 +2134,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void markSuggestedSignalHandled(item.id, item.signature, true)}
+                                  onClick={() => void markSuggestedSignalHandled(item.id, item.signature, { showNotice: true })}
                                   className="btn btn-ghost btn-sm"
                                   style={{ color: '#ef4444', padding: '6px 8px' }}
                                   title="Eliminar esta alerta (si vuelve a registrar otra ausencia o cambio mañana, volverá a generarse)"

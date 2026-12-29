@@ -333,11 +333,26 @@ export interface ParentAlertAutoRules {
     ccEmail?: string;     // Correo administrativo / institucional obligatorio en copia (CC)
   };
   /**
-   * Registro liviano de firmas (alertKey -> signature) de alertas descartadas o ya enviadas.
+   * Registro liviano de firmas (alertKey -> signature) de alertas descartadas manualmente (sin enviar).
    * Si el estudiante vuelve a acumular otra ausencia / cotidiano bajo / tarea / examen,
    * la firma cambia y la alerta vuelve a generarse automáticamente.
    */
   dismissedSignals?: Record<string, string>;
+  /**
+   * Punto de corte por estudiante+materia al ENVIAR una alerta acumulable (ausencias, cotidiano bajo, tareas).
+   * Al enviar la alerta, el contador de ese estudiante se reinicia desde este punto y no vuelve a alertar
+   * hasta acumular un nuevo bloque completo según el rango configurado (ej. otras 3 ausencias: 3 -> 6 -> 9).
+   */
+  sentBaselines?: Record<
+    string,
+    {
+      unexcused?: number;
+      escapes?: number;
+      tardies?: number;
+      count?: number;
+      sentAt?: string;
+    }
+  >;
 }
 
 export type ParentAlertPriority = 'LOW' | 'MEDIUM' | 'HIGH';

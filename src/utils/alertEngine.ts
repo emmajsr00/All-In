@@ -19,9 +19,17 @@ import type {
 import { computeMEPStudentGrades } from './gradeCalculations';
 import { formatDateDMY } from './dateUtils';
 
+export interface AlertBaselineSnapshot {
+  unexcused?: number;
+  escapes?: number;
+  tardies?: number;
+  count?: number;
+}
+
 export interface SuggestedAlertItem {
   id: string;
-  signature: string; // Cambia cada vez que aumenta la acumulación (ej. 3 -> 4 ausencias) para reactivar alertas eliminadas
+  signature: string; // Cambia cada vez que aumenta la acumulación (ej. 3 -> 4 ausencias) para reactivar alertas descartadas
+  baselineSnapshot?: AlertBaselineSnapshot; // Conteo real en el momento del envío para reiniciar el bloque del estudiante
   student: Student;
   group: Group;
   subject?: Subject;
@@ -47,7 +55,8 @@ export const DEFAULT_ALERT_RULES: ParentAlertAutoRules = {
     countryCode: '506',
     ccEmail: ''
   },
-  dismissedSignals: {}
+  dismissedSignals: {},
+  sentBaselines: {}
 };
 
 export function mergeAlertRules(saved?: ParentAlertAutoRules, fallbackInstitutionEmail = ''): ParentAlertAutoRules {
@@ -58,7 +67,8 @@ export function mergeAlertRules(saved?: ParentAlertAutoRules, fallbackInstitutio
         ...DEFAULT_ALERT_RULES.channels!,
         ccEmail: fallbackInstitutionEmail
       },
-      dismissedSignals: {}
+      dismissedSignals: {},
+      sentBaselines: {}
     };
   }
   return {
@@ -86,7 +96,8 @@ export function mergeAlertRules(saved?: ParentAlertAutoRules, fallbackInstitutio
       ...(saved.channels || {}),
       ccEmail: saved.channels?.ccEmail?.trim() || fallbackInstitutionEmail
     },
-    dismissedSignals: { ...(saved.dismissedSignals || {}) }
+    dismissedSignals: { ...(saved.dismissedSignals || {}) },
+    sentBaselines: { ...(saved.sentBaselines || {}) }
   };
 }
 
@@ -225,6 +236,7 @@ export function computeSuggestedParentAlerts(input: ComputeAlertsInput): Suggest
   if (countActiveAlertRules(alertRules) === 0) return [];
 
   const dismissedMap = alertRules.dismissedSignals || {};
+  const sentBaselines = alertRules.sentBaselines || {};
   const visibleGroupIds = new Set(groups.map(g => g.id));
   const visibleStudents = students.filter(s => visibleGroupIds.has(s.groupId));
   const list: SuggestedAlertItem[] = [];
@@ -271,41 +283,64 @@ export function computeSuggestedParentAlerts(input: ComputeAlertsInput): Suggest
         : 'Estimado padre, madre o encargado(a)';
       const stDets = sessionDetails.filter(d => d.studentId === st.id && sessIds.has(d.sessionId));
 
-      // 1. REGLA: AUSENCIAS / FUGAS / TARDÍAS (ACUMULABLES)
+      // 1. REGLA: AUSENCIAS / FUGAS / TARDÍAS (ACUMULABLES POR BLOQUE; AL ENVIAR SE REINICIA EL CONTADOR DEL ESTUDIANTE)
       if (alertRules.absences.enabled && asgSessions.length > 0) {
+        const alertId = `ABS-${st.id}-${asg.subjectId}`;
         const unexcused = stDets.filter(d => d.attendance === 'UNEXCUSED_ABSENCE').length;
         const escapes = stDets.filter(d => d.attendance === 'LESSON_ESCAPE').length;
         const tardies = stDets.filter(d => d.attendance === 'TARDY').length;
 
-        const hitUnexcused = alertRules.absences.minUnexcused > 0 && unexcused >= alertRules.absences.minUnexcused;
-        const hitEscape = alertRules.absences.alertOnEscape && escapes >= 1;
-        const hitTardies = alertRules.absences.minTardies > 0 && tardies >= alertRules.absences.minTardies;
+        const base = sentBaselines[alertId];
+        const baseU = base?.unexcused || 0;
+        const baseE = base?.escapes || 0;
+        const baseT = base?.tardies || 0;
+        const hasPriorNotice = baseU > 0 || baseE > 0 || baseT > 0;
+
+        const newUnexcused = Math.max(0, unexcused - baseU);
+        const newEscapes = Math.max(0, escapes - baseE);
+        const newTardies = Math.max(0, tardies - baseT);
+
+        const hitUnexcused = alertRules.absences.minUnexcused > 0 && newUnexcused >= alertRules.absences.minUnexcused;
+        const hitEscape = alertRules.absences.alertOnEscape && newEscapes >= 1;
+        const hitTardies = alertRules.absences.minTardies > 0 && newTardies >= alertRules.absences.minTardies;
 
         if (hitUnexcused || hitEscape || hitTardies) {
           const parts: string[] = [];
-          if (unexcused > 0) parts.push(`${unexcused} ausencia(s) injustificada(s)`);
-          if (escapes > 0) parts.push(`${escapes} fuga(s) de lección`);
-          if (tardies > 0) parts.push(`${tardies} tardía(s)`);
+          if (hasPriorNotice) {
+            if (newUnexcused > 0) parts.push(`${newUnexcused} nueva(s) ausencia(s) injustificada(s) (${unexcused} en total)`);
+            if (newEscapes > 0) parts.push(`${newEscapes} nueva(s) fuga(s) de lección (${escapes} en total)`);
+            if (newTardies > 0) parts.push(`${newTardies} nueva(s) tardía(s) (${tardies} en total)`);
+          } else {
+            if (unexcused > 0) parts.push(`${unexcused} ausencia(s) injustificada(s)`);
+            if (escapes > 0) parts.push(`${escapes} fuga(s) de lección`);
+            if (tardies > 0) parts.push(`${tardies} tardía(s)`);
+          }
 
           pushIfActive({
-            id: `ABS-${st.id}-${asg.subjectId}`,
-            signature: `u:${unexcused}|e:${escapes}|t:${tardies}`,
+            id: alertId,
+            signature: `u:${unexcused}|e:${escapes}|t:${tardies}|bu:${baseU}|be:${baseE}|bt:${baseT}`,
+            baselineSnapshot: { unexcused, escapes, tardies },
             student: st,
             group: grp,
             subject: sub,
             teacherName: sourceTeacherName,
             teacherEmail: sourceTeacherEmail,
             category: 'ABSENCE',
-            priority: hitEscape || unexcused >= alertRules.absences.minUnexcused + 2 ? 'HIGH' : 'MEDIUM',
+            priority: hitEscape || newUnexcused >= alertRules.absences.minUnexcused + 2 ? 'HIGH' : 'MEDIUM',
             title: `Alerta de Asistencia — ${sub?.name || 'Asignatura'}`,
-            reasonBadge: `Acumulado: ${parts.join(' • ')}`,
-            suggestedMessage: `${greeting}:\n\nLe informamos respetuosamente desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${parts.join(', ')} en ${sub?.name || 'la asignatura'}.\n\nAgradecemos su pronta atención y respaldo para favorecer la asistencia regular.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+            reasonBadge: hasPriorNotice
+              ? `Nuevo ciclo: ${parts.join(' • ')}`
+              : `Acumulado: ${parts.join(' • ')}`,
+            suggestedMessage: hasPriorNotice
+              ? `${greeting}:\n\nLe informamos respetuosamente desde ${institutionName} que, desde nuestro último aviso enviado, el estudiante ${fullName} (Sección ${grp.sectionCode}) registra ${parts.join(', ')} en ${sub?.name || 'la asignatura'}.\n\nAgradecemos su pronta atención y respaldo para favorecer la asistencia regular.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+              : `${greeting}:\n\nLe informamos respetuosamente desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${parts.join(', ')} en ${sub?.name || 'la asignatura'}.\n\nAgradecemos su pronta atención y respaldo para favorecer la asistencia regular.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
           });
         }
       }
 
-      // 2. REGLA: TRABAJO COTIDIANO BAJO ACUMULABLE (ej. acumular 3 o 5 clases con 1 o 0)
+      // 2. REGLA: TRABAJO COTIDIANO BAJO ACUMULABLE POR BLOQUE (AL ENVIAR SE REINICIA EL CONTADOR DEL ESTUDIANTE)
       if (alertRules.lowCotidiano.enabled && asgSessions.length > 0) {
+        const alertId = `COT-${st.id}-${asg.subjectId}`;
         const minLowCount = Math.max(1, Number(alertRules.lowCotidiano.minLowCount ?? 1));
         const lowSessions = stDets
           .filter(d => {
@@ -321,54 +356,75 @@ export function computeSuggestedParentAlerts(input: ComputeAlertsInput): Suggest
             };
           });
 
-        if (lowSessions.length >= minLowCount) {
-          const hasZero = lowSessions.some(ls => ls.level === 0);
-          const detailStr = lowSessions
+        const baseCount = sentBaselines[alertId]?.count || 0;
+        const newLowCount = Math.max(0, lowSessions.length - baseCount);
+        const hasPriorNotice = baseCount > 0;
+
+        if (newLowCount >= minLowCount) {
+          const relevantSessions = hasPriorNotice ? lowSessions.slice(baseCount) : lowSessions;
+          const hasZero = relevantSessions.some(ls => ls.level === 0);
+          const detailStr = relevantSessions
             .slice(0, 5)
             .map(ls => `${ls.date} (N${ls.level})`)
             .join(', ');
-          const extra = lowSessions.length > 5 ? ` y ${lowSessions.length - 5} más` : '';
+          const extra = relevantSessions.length > 5 ? ` y ${relevantSessions.length - 5} más` : '';
 
           pushIfActive({
-            id: `COT-${st.id}-${asg.subjectId}`,
-            signature: `c:${lowSessions.length}|z:${lowSessions.filter(l => l.level === 0).length}`,
+            id: alertId,
+            signature: `c:${lowSessions.length}|z:${lowSessions.filter(l => l.level === 0).length}|bc:${baseCount}`,
+            baselineSnapshot: { count: lowSessions.length },
             student: st,
             group: grp,
             subject: sub,
             teacherName: sourceTeacherName,
             teacherEmail: sourceTeacherEmail,
             category: 'LOW_COTIDIANO',
-            priority: hasZero || lowSessions.length >= minLowCount + 2 ? 'HIGH' : 'MEDIUM',
+            priority: hasZero || newLowCount >= minLowCount + 2 ? 'HIGH' : 'MEDIUM',
             title: `Alerta de Trabajo Cotidiano — ${sub?.name || 'Asignatura'}`,
-            reasonBadge: `Acumuló ${lowSessions.length} clases con nivel ≤ ${alertRules.lowCotidiano.maxLevel}: ${detailStr}${extra}`,
-            suggestedMessage: `${greeting}:\n\nDesde ${institutionName} le comunicamos que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${lowSessions.length} clase(s) con desempeño bajo en Trabajo Cotidiano en ${sub?.name || 'la asignatura'} (${detailStr}${extra}).\n\nAgradecemos conversar en el hogar sobre la participación y trabajo diario en aula.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+            reasonBadge: hasPriorNotice
+              ? `Nuevo ciclo: +${newLowCount} clases con nivel ≤ ${alertRules.lowCotidiano.maxLevel} (${lowSessions.length} total): ${detailStr}${extra}`
+              : `Acumuló ${lowSessions.length} clases con nivel ≤ ${alertRules.lowCotidiano.maxLevel}: ${detailStr}${extra}`,
+            suggestedMessage: hasPriorNotice
+              ? `${greeting}:\n\nDesde ${institutionName} le comunicamos que, desde el último aviso enviado, el estudiante ${fullName} (Sección ${grp.sectionCode}) registra ${newLowCount} nueva(s) clase(s) con desempeño bajo en Trabajo Cotidiano (${lowSessions.length} en total) en ${sub?.name || 'la asignatura'}: ${detailStr}${extra}.\n\nAgradecemos conversar en el hogar sobre la participación y trabajo diario en aula.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+              : `${greeting}:\n\nDesde ${institutionName} le comunicamos que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${lowSessions.length} clase(s) con desempeño bajo en Trabajo Cotidiano en ${sub?.name || 'la asignatura'} (${detailStr}${extra}).\n\nAgradecemos conversar en el hogar sobre la participación y trabajo diario en aula.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
           });
         }
       }
 
-      // 3. REGLA: TAREAS NO ENTREGADAS (ACUMULABLES)
+      // 3. REGLA: TAREAS NO ENTREGADAS (ACUMULABLES POR BLOQUE; AL ENVIAR SE REINICIA EL CONTADOR DEL ESTUDIANTE)
       if (alertRules.missingTasks.enabled && gradedTaskDefs.length > 0) {
+        const alertId = `TSK-${st.id}-${asg.subjectId}`;
         const missingTasksList = gradedTaskDefs.filter(td => {
           const tg = asgTaskGrades.find(g => g.studentId === st.id && g.taskId === td.id);
           if (!tg) return true;
           return tg.percentageEarned <= 0 && (tg.pointsEarned === undefined || tg.pointsEarned <= 0);
         });
 
-        if (missingTasksList.length >= alertRules.missingTasks.minMissingCount) {
-          const names = missingTasksList.map(t => t.title || `Tarea ${t.number}`).join(', ');
+        const baseCount = sentBaselines[alertId]?.count || 0;
+        const newMissingCount = Math.max(0, missingTasksList.length - baseCount);
+        const hasPriorNotice = baseCount > 0;
+
+        if (newMissingCount >= alertRules.missingTasks.minMissingCount) {
+          const relevantTasks = hasPriorNotice ? missingTasksList.slice(baseCount) : missingTasksList;
+          const names = relevantTasks.map(t => t.title || `Tarea ${t.number}`).join(', ');
           pushIfActive({
-            id: `TSK-${st.id}-${asg.subjectId}`,
-            signature: `m:${missingTasksList.length}|ids:${missingTasksList.map(t => t.id).sort().join(',')}`,
+            id: alertId,
+            signature: `m:${missingTasksList.length}|ids:${missingTasksList.map(t => t.id).sort().join(',')}|bc:${baseCount}`,
+            baselineSnapshot: { count: missingTasksList.length },
             student: st,
             group: grp,
             subject: sub,
             teacherName: sourceTeacherName,
             teacherEmail: sourceTeacherEmail,
             category: 'MISSING_TASK',
-            priority: missingTasksList.length >= 2 ? 'HIGH' : 'MEDIUM',
+            priority: newMissingCount >= 2 ? 'HIGH' : 'MEDIUM',
             title: `Tareas sin Entregar — ${sub?.name || 'Asignatura'}`,
-            reasonBadge: `Acumuló ${missingTasksList.length} sin entregar: ${names}`,
-            suggestedMessage: `${greeting}:\n\nLe informamos desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${missingTasksList.length} tarea(s) sin entregar en ${sub?.name || 'la asignatura'}: ${names}.\n\nAgradecemos su apoyo en el hogar para dar seguimiento al cumplimiento de trabajos extraclase.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+            reasonBadge: hasPriorNotice
+              ? `Nuevo ciclo: +${newMissingCount} sin entregar (${missingTasksList.length} total): ${names}`
+              : `Acumuló ${missingTasksList.length} sin entregar: ${names}`,
+            suggestedMessage: hasPriorNotice
+              ? `${greeting}:\n\nLe informamos desde ${institutionName} que, desde el último aviso enviado, el estudiante ${fullName} (Sección ${grp.sectionCode}) registra ${newMissingCount} nueva(s) tarea(s) sin entregar (${missingTasksList.length} en total) en ${sub?.name || 'la asignatura'}: ${names}.\n\nAgradecemos su apoyo en el hogar para dar seguimiento al cumplimiento de trabajos extraclase.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
+              : `${greeting}:\n\nLe informamos desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) acumula ${missingTasksList.length} tarea(s) sin entregar en ${sub?.name || 'la asignatura'}: ${names}.\n\nAgradecemos su apoyo en el hogar para dar seguimiento al cumplimiento de trabajos extraclase.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
           });
         }
       }
