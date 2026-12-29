@@ -38,8 +38,8 @@ export interface AlertPreviewPayload {
 interface AlertDeliveryPreviewModalProps {
   preview: AlertPreviewPayload;
   onClose: () => void;
-  onSendEmail?: () => void;
-  onSendWhatsApp?: () => void;
+  onSendEmail?: () => void | Promise<void>;
+  onSendWhatsApp?: () => void | Promise<void>;
 }
 
 const CATEGORY_ACCENT: Record<ParentAlertCategory, { label: string; color: string; bg: string }> = {
@@ -60,6 +60,7 @@ export const AlertDeliveryPreviewModal: React.FC<AlertDeliveryPreviewModalProps>
   onSendWhatsApp
 }) => {
   const [channelTab, setChannelTab] = useState<'EMAIL' | 'WHATSAPP'>('EMAIL');
+  const [isSendingNow, setIsSendingNow] = useState(false);
   const catStyle = CATEGORY_ACCENT[preview.category] || CATEGORY_ACCENT.GENERAL;
   const dateObj = preview.createdAt ? new Date(preview.createdAt) : new Date();
   const formattedDate = dateObj.toLocaleDateString('es-CR', {
@@ -591,33 +592,41 @@ export const AlertDeliveryPreviewModal: React.FC<AlertDeliveryPreviewModalProps>
           }}
         >
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={handleOpenGmailWeb}
-              className="btn btn-primary btn-sm"
-              style={{
-                fontWeight: 800,
-                background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
-                border: 'none'
-              }}
-              title="Abre Gmail en el navegador con Para, CC, Asunto y Mensaje listos para enviar"
-            >
-              <ExternalLink size={14} />
-              <span>Enviar con Gmail Web</span>
-            </button>
-
             {onSendEmail && (
               <button
                 type="button"
-                onClick={onSendEmail}
-                className="btn btn-secondary btn-sm"
-                style={{ fontWeight: 700 }}
-                title="Abrir en tu aplicación de correo predeterminada (Outlook / Mail)"
+                disabled={isSendingNow}
+                onClick={async () => {
+                  setIsSendingNow(true);
+                  try {
+                    await onSendEmail();
+                  } finally {
+                    setIsSendingNow(false);
+                  }
+                }}
+                className="btn btn-primary btn-sm"
+                style={{
+                  fontWeight: 800,
+                  background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                  border: 'none'
+                }}
+                title="Enviar correo electrónico real directo desde el servidor"
               >
-                <Mail size={14} color="#2563eb" />
-                <span>App de Correo</span>
+                <Mail size={14} />
+                <span>{isSendingNow ? 'Enviando correo...' : 'Enviar Correo Real'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={handleOpenGmailWeb}
+              className="btn btn-secondary btn-sm"
+              style={{ fontWeight: 700 }}
+              title="Abre Gmail en el navegador con Para, CC, Asunto y Mensaje listos"
+            >
+              <ExternalLink size={14} color="#2563eb" />
+              <span>Gmail Web</span>
+            </button>
 
             <button
               type="button"

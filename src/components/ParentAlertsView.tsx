@@ -49,7 +49,8 @@ import type {
   ParentAlertAutoRules
 } from '../types';
 import { db } from '../db';
-import { appConfirm } from '../lib/uiNotify';
+import { appConfirm, notifyToast } from '../lib/uiNotify';
+import { sendAlertEmailViaServer } from '../lib/emailService';
 import { computeMEPStudentGrades } from '../utils/gradeCalculations';
 import { printElement } from '../utils/pdfExport';
 import { formatDateDMY } from '../utils/dateUtils';
@@ -252,8 +253,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   // Vista Previa realista (Cómo llega por Correo / WhatsApp)
   const [previewPayload, setPreviewPayload] = useState<{
     data: AlertPreviewPayload;
-    onSendEmail?: () => void;
-    onSendWhatsApp?: () => void;
+    onSendEmail?: () => void | Promise<void>;
+    onSendWhatsApp?: () => void | Promise<void>;
   } | null>(null);
 
   const visibleGroupIds = useMemo(() => new Set(groups.map(g => g.id)), [groups]);
@@ -864,9 +865,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     }
   };
 
-  const triggerEmail = async (alertItem: ParentAlert) => {
+  const triggerEmail = async (alertItem: ParentAlert): Promise<boolean> => {
     const to = (alertItem.guardianEmail || '').trim();
     const adminCc = (alertItem.ccEmail || effectiveAdminCcEmail || '').trim();
+
+    if (!to) {
+      notifyToast('Este estudiante no tiene correo del padre o encargado registrado en el padrón.', 'warning', 'Falta correo del encargado');
+      return false;
+    }
 
     if (!adminCc) {
       const goConfig = await appConfirm(
@@ -875,7 +881,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       );
       if (goConfig) {
         setActiveSubTab('RULES');
-        return;
+        return false;
       }
     }
 
@@ -891,12 +897,29 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       ccList.push(alertItem.senderEmail.trim());
     }
 
-    const subjectEnc = encodeURIComponent(`[${institutionName}] ${alertItem.title}`);
-    const bodyEnc = encodeURIComponent(alertItem.message);
-    const ccParam = ccList.length > 0 ? `&cc=${encodeURIComponent(ccList.join(','))}` : '';
-    window.location.href = `mailto:${encodeURIComponent(to)}?subject=${subjectEnc}${ccParam}&body=${bodyEnc}`;
+    const st = visibleStudents.find(s => s.id === alertItem.studentId);
+    const grp = groups.find(g => g.id === alertItem.groupId);
+    const sub = alertItem.subjectId ? subjects.find(s => s.id === alertItem.subjectId) : undefined;
+    const catMeta = CATEGORY_META[alertItem.category] || CATEGORY_META.GENERAL;
 
-    if (alertItem.status === 'PENDING') {
+    notifyToast(`Enviando correo a ${to}...`, 'info', 'Enviando alerta', 2500);
+
+    const serverRes = await sendAlertEmailViaServer({
+      to,
+      cc: ccList,
+      replyTo: alertItem.senderEmail || currentUser.email || undefined,
+      subject: `[${institutionName}] ${alertItem.title}`,
+      institutionName,
+      studentName: st ? `${st.firstLastName} ${st.secondLastName} ${st.firstName}`.trim() : 'Estudiante',
+      sectionCode: grp?.sectionCode || '—',
+      subjectName: sub?.name,
+      teacherName: alertItem.createdByName || currentUser.name,
+      categoryLabel: catMeta.label,
+      title: alertItem.title,
+      message: alertItem.message
+    });
+
+    if (serverRes.ok) {
       await db.parentAlerts.update(alertItem.id, {
         status: 'SENT',
         sentVia: 'EMAIL',
@@ -904,7 +927,28 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         sentAt: new Date().toISOString()
       });
       await loadData();
+      notifyToast(
+        `Correo enviado a ${to}${adminCc ? ` (con copia CC a ${adminCc})` : ''}.`,
+        'success',
+        'Correo enviado'
+      );
+      return true;
     }
+
+    if (!serverRes.configured) {
+      const openGmail = await appConfirm(
+        `${serverRes.error || 'El envío automático por servidor aún no tiene credenciales configuradas en Vercel.'}\n\n¿Querés abrir Gmail Web con el correo ya redactado para enviarlo ahora mismo?`,
+        { title: 'Envío automático pendiente de clave', confirmLabel: 'Abrir Gmail Web', cancelLabel: 'Cerrar', variant: 'warning' }
+      );
+      if (openGmail) {
+        const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}${ccList.length > 0 ? `&cc=${encodeURIComponent(ccList.join(','))}` : ''}&su=${encodeURIComponent(`[${institutionName}] ${alertItem.title}`)}&body=${encodeURIComponent(alertItem.message)}`;
+        window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+      }
+      return false;
+    }
+
+    notifyToast(serverRes.error || 'No se pudo enviar el correo desde el servidor.', 'error', 'Error al enviar correo');
+    return false;
   };
 
   const handleQuickSendSuggested = async (item: SuggestedAlertItem, channel: 'WHATSAPP' | 'EMAIL') => {
@@ -1891,8 +1935,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                               message: item.suggestedMessage,
                               countryCode: alertRules.channels?.countryCode || '506'
                             },
-                            onSendEmail: () => void handleQuickSendSuggested(item, 'EMAIL'),
-                            onSendWhatsApp: () => void handleQuickSendSuggested(item, 'WHATSAPP')
+                            onSendEmail: async () => { await handleQuickSendSuggested(item, 'EMAIL'); },
+                            onSendWhatsApp: async () => { await handleQuickSendSuggested(item, 'WHATSAPP'); }
                           })
                         }
                         className="btn btn-secondary btn-sm"
@@ -2016,8 +2060,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                               createdAt: al.createdAt,
                               countryCode: alertRules.channels?.countryCode || '506'
                             },
-                            onSendEmail: () => void triggerEmail(al),
-                            onSendWhatsApp: () => void triggerWhatsApp(al)
+                            onSendEmail: async () => { await triggerEmail(al); },
+                            onSendWhatsApp: async () => { await triggerWhatsApp(al); }
                           })
                         }
                         className="btn btn-sm btn-secondary"
@@ -2437,8 +2481,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                         message: formMessage || '',
                         countryCode: alertRules.channels?.countryCode || '506'
                       },
-                      onSendEmail: () => void handleSaveAlert('EMAIL'),
-                      onSendWhatsApp: () => void handleSaveAlert('WHATSAPP')
+                      onSendEmail: async () => { await handleSaveAlert('EMAIL'); },
+                      onSendWhatsApp: async () => { await handleSaveAlert('WHATSAPP'); }
                     })
                   }
                   className="btn btn-secondary btn-sm"

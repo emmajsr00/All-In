@@ -49,6 +49,11 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
+            // Nunca cachear endpoints serverless propios (/api/*)
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly'
+          },
+          {
             // Nunca cachear llamadas REST de Supabase para evitar datos viejos o conflictos
             urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
             handler: 'NetworkOnly'
