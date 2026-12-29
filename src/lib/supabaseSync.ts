@@ -155,7 +155,7 @@ const TABLE_SPECS: TableSpec[] = [
     dexie: 'projectGrades',
     supabase: 'project_grades',
     order: 13,
-    columns: ['id', 'assignment_id', 'student_id', 'period_id', 'project_id', 'project_number', 'percentage_earned', 'points_earned'],
+    columns: ['id', 'assignment_id', 'student_id', 'period_id', 'project_id', 'project_number', 'percentage_earned', 'points_earned', 'advance_grades'],
     nullableFks: [],
     numericCols: ['project_number', 'percentage_earned', 'points_earned']
   },

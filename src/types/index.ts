@@ -94,14 +94,24 @@ export interface EvaluationRubricItem {
   description?: string;
 }
 
+export interface ProjectAdvanceDef {
+  id: string;
+  number: number;
+  title: string;        // Ej: "Avance 1: Anteproyecto", "Entrega Final"
+  percentage: number;   // Valor porcentual dentro del proyecto (la suma = proyecto.percentage)
+  totalPoints?: number; // Base en puntos del avance (ej. 100 o 25 pts)
+}
+
 export interface RubricSubItemDef {
   id: string;
   number: number;
   title: string;
   percentage: number;
-  periodId?: 'I_PERIODO' | 'II_PERIODO'; // Periodo al que pertenece la tarea o prueba
+  periodId?: 'I_PERIODO' | 'II_PERIODO'; // Periodo al que pertenece la tarea, prueba o proyecto
   totalPoints?: number; // Puntos totales (ej. 100 o 45 puntos)
   scoringMode?: 'PERCENTAGE' | 'POINTS';
+  gradingMode?: 'SINGLE' | 'ADVANCES'; // Exclusivo para proyectos: nota única o dividido en avances
+  advances?: ProjectAdvanceDef[];      // Lista de avances cuando gradingMode === 'ADVANCES'
 }
 
 export interface AcademicPeriodConfig {
@@ -237,6 +247,11 @@ export interface ExamGrade {
   pointsEarned?: number;
 }
 
+export interface ProjectAdvanceGradeEntry {
+  percentageEarned: number;
+  pointsEarned?: number;
+}
+
 export interface ProjectGrade {
   id: string;
   assignmentId: string;
@@ -246,6 +261,7 @@ export interface ProjectGrade {
   projectNumber: number;
   percentageEarned: number;
   pointsEarned?: number;
+  advanceGrades?: Record<string, ProjectAdvanceGradeEntry>; // Mapa advanceId -> nota del avance
 }
 
 export interface PortfolioGrade {

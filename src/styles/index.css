@@ -849,6 +849,14 @@ h1, h2, h3 {
   .login-card input {
     font-size: 16px !important;
   }
+
+  /* En móvil: liberar columnas sticky laterales de Asistencia/Cotidiano que cubrían los 360px de pantalla */
+  .mobile-unstick-table th,
+  .mobile-unstick-table td {
+    position: static !important;
+    left: auto !important;
+    box-shadow: none !important;
+  }
 }
 
 /* Teléfonos compactos (<= 480px) */

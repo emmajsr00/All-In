@@ -33,7 +33,11 @@ import {
   ShieldAlert,
   X,
   Loader2,
-  MessageSquare
+  MessageSquare,
+  LayoutGrid,
+  Table2,
+  Layers,
+  Scale
 } from 'lucide-react';
 import type {
   Group,
@@ -49,6 +53,8 @@ import type {
   PortfolioGrade,
   LearningIndicator,
   RubricSubItemDef,
+  ProjectAdvanceDef,
+  ProjectAdvanceGradeEntry,
   RecoveryExamGrade,
   AcademicPeriodConfig,
   UserRole
@@ -237,11 +243,47 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const [newIndL2, setNewIndL2] = useState('');
   const [newIndL3, setNewIndL3] = useState('');
 
-  // Modales para agregar sub-ítems (Tareas, Evaluaciones, Proyectos)
+  // Modales para agregar / editar sub-ítems (Tareas, Evaluaciones, Proyectos con o sin Avances)
   const [showAddItemModal, setShowAddItemModal] = useState<'TAREA' | 'EVALUACION' | 'PROYECTO' | null>(null);
+  const [editingProjectDefId, setEditingProjectDefId] = useState<string | null>(null);
   const [newItemTitle, setNewItemTitle] = useState('');
   const [newItemPercentage, setNewItemPercentage] = useState<number>(5);
   const [newItemTotalPoints, setNewItemTotalPoints] = useState<number>(100);
+  const [newProjectGradingMode, setNewProjectGradingMode] = useState<'SINGLE' | 'ADVANCES'>('SINGLE');
+  const [newProjectAdvances, setNewProjectAdvances] = useState<ProjectAdvanceDef[]>([]);
+
+  // Detección móvil y vistas rápidas de Tarjetas (sin scroll horizontal) para Asistencia, Cotidiano y Proyectos
+  const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+  const [attendanceViewMode, setAttendanceViewMode] = useState<'CARDS' | 'TABLE'>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+  );
+  const [cotidianoViewMode, setCotidianoViewMode] = useState<'CARDS' | 'TABLE'>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+  );
+  const [projectsViewMode, setProjectsViewMode] = useState<'CARDS' | 'TABLE'>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+  );
+  const [selectedQuickAttSessionId, setSelectedQuickAttSessionId] = useState<string>('');
+  const [selectedQuickCotSessionId, setSelectedQuickCotSessionId] = useState<string>('');
+  const [selectedQuickProjectId, setSelectedQuickProjectId] = useState<string>('');
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobileScreen(e.matches);
+      if (e.matches) {
+        setAttendanceViewMode('CARDS');
+        setCotidianoViewMode('CARDS');
+        setProjectsViewMode('CARDS');
+      }
+    };
+    setIsMobileScreen(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   // Modales de Estudiantes (Agregar Individual con Hacienda e Importar desde Excel)
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
@@ -682,13 +724,66 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     onDataChanged();
   };
 
-  // Agregar sub-ítem con puntos totales y valor porcentual
+  // Helpers para construir avances predeterminados de un proyecto
+  const buildDefaultProjectAdvances = (totalPct: number, basePts: number = 100): ProjectAdvanceDef[] => {
+    const safePct = Math.max(1, Number(totalPct) || 10);
+    const first = Number((safePct / 2).toFixed(2));
+    const second = Number((safePct - first).toFixed(2));
+    const now = Date.now();
+    return [
+      { id: `adv-${now}-1`, number: 1, title: 'Avance 1', percentage: first, totalPoints: basePts },
+      { id: `adv-${now}-2`, number: 2, title: 'Entrega Final', percentage: second, totalPoints: basePts }
+    ];
+  };
+
+  const openNewProjectModal = () => {
+    const defaultPct = Math.max(1, Number((proyectosMaxWeight - proyectosCurrentSum).toFixed(2)));
+    setEditingProjectDefId(null);
+    setNewItemTitle(`Proyecto ${activeProjectDefinitions.length + 1}`);
+    setNewItemPercentage(defaultPct);
+    setNewItemTotalPoints(100);
+    setNewProjectGradingMode('SINGLE');
+    setNewProjectAdvances(buildDefaultProjectAdvances(defaultPct, 100));
+    setShowAddItemModal('PROYECTO');
+  };
+
+  const openEditProjectModal = (p: RubricSubItemDef) => {
+    setEditingProjectDefId(p.id);
+    setNewItemTitle(p.title);
+    setNewItemPercentage(p.percentage);
+    setNewItemTotalPoints(p.totalPoints || 100);
+    const isAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
+    setNewProjectGradingMode(isAdv ? 'ADVANCES' : 'SINGLE');
+    setNewProjectAdvances(
+      isAdv && p.advances
+        ? p.advances.map((a, idx) => ({ ...a, number: idx + 1 }))
+        : buildDefaultProjectAdvances(p.percentage, p.totalPoints || 100)
+    );
+    setShowAddItemModal('PROYECTO');
+  };
+
+  const handleEqualSplitProjectAdvances = () => {
+    if (newProjectAdvances.length === 0) return;
+    const total = Math.max(0.5, Number(newItemPercentage) || 0);
+    const count = newProjectAdvances.length;
+    const each = Number((total / count).toFixed(2));
+    const redistributed = newProjectAdvances.map((adv, idx) => {
+      if (idx === count - 1) {
+        const sumPrev = Number((each * (count - 1)).toFixed(2));
+        return { ...adv, percentage: Math.max(0.1, Number((total - sumPrev).toFixed(2))) };
+      }
+      return { ...adv, percentage: each };
+    });
+    setNewProjectAdvances(redistributed);
+  };
+
+  // Agregar o editar sub-ítem con puntos totales, valor porcentual y (en Proyectos) avances opcionales
   const handleAddSubItem = async () => {
     if (!newItemTitle.trim()) return;
 
     if (showAddItemModal === 'TAREA') {
       const remaining = tareasMaxWeight - tareasCurrentSum;
-      if (newItemPercentage > remaining) {
+      if (newItemPercentage > remaining + 0.001) {
         alert(`No puedes exceder el porcentaje del rubro. Disponible: ${remaining.toFixed(2)}%`);
         return;
       }
@@ -707,7 +802,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       await db.evaluationConfigs.put(updated);
     } else if (showAddItemModal === 'EVALUACION') {
       const remaining = evaluacionesMaxWeight - evaluacionesCurrentSum;
-      if (newItemPercentage > remaining) {
+      if (newItemPercentage > remaining + 0.001) {
         alert(`No puedes exceder el porcentaje del rubro. Disponible: ${remaining.toFixed(2)}%`);
         return;
       }
@@ -725,27 +820,112 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
       };
       await db.evaluationConfigs.put(updated);
     } else if (showAddItemModal === 'PROYECTO') {
-      const remaining = proyectosMaxWeight - proyectosCurrentSum;
-      if (newItemPercentage > remaining) {
-        alert(`No puedes exceder el porcentaje del rubro. Disponible: ${remaining.toFixed(2)}%`);
+      const existingEditing = editingProjectDefId
+        ? (config.projectDefinitions || []).find(p => p.id === editingProjectDefId)
+        : undefined;
+      const availablePct = proyectosMaxWeight - (proyectosCurrentSum - (existingEditing?.percentage || 0));
+      if (newItemPercentage <= 0) {
+        alert('El valor porcentual del proyecto debe ser mayor a 0%.');
         return;
       }
-      const newDef: RubricSubItemDef = {
-        id: `pdef-${Date.now()}`,
-        number: activeProjectDefinitions.length + 1,
-        title: newItemTitle.trim(),
-        percentage: newItemPercentage,
-        periodId: currentPeriodId,
-        totalPoints: newItemTotalPoints || 100
-      };
-      const updated = {
-        ...config,
-        projectDefinitions: [...(config.projectDefinitions || []), newDef]
-      };
-      await db.evaluationConfigs.put(updated);
+      if (newItemPercentage > availablePct + 0.001) {
+        alert(`No puedes exceder el porcentaje del rubro. Disponible: ${availablePct.toFixed(2)}%`);
+        return;
+      }
+
+      let normalizedAdvances: ProjectAdvanceDef[] | undefined = undefined;
+      if (newProjectGradingMode === 'ADVANCES') {
+        const cleaned = newProjectAdvances
+          .map((a, idx) => ({
+            id: a.id || `adv-${Date.now()}-${idx + 1}`,
+            number: idx + 1,
+            title: a.title.trim() || `Avance ${idx + 1}`,
+            percentage: Math.max(0, Number(a.percentage) || 0),
+            totalPoints: Math.max(1, Number(a.totalPoints) || 100)
+          }))
+          .filter(a => a.percentage > 0);
+
+        if (cleaned.length === 0) {
+          alert('Agrega al menos 1 avance con un valor porcentual mayor a 0%.');
+          return;
+        }
+        const advSum = Number(cleaned.reduce((acc, a) => acc + a.percentage, 0).toFixed(2));
+        if (advSum > newItemPercentage + 0.01) {
+          alert(`La suma de los avances (${advSum}%) excede el valor total del proyecto (${newItemPercentage}%). Ajusta los porcentajes o usa "Repartir % igual".`);
+          return;
+        }
+        normalizedAdvances = cleaned;
+      }
+
+      if (existingEditing) {
+        const updatedDef: RubricSubItemDef = {
+          ...existingEditing,
+          title: newItemTitle.trim(),
+          percentage: newItemPercentage,
+          totalPoints: newItemTotalPoints || 100,
+          gradingMode: newProjectGradingMode,
+          advances: normalizedAdvances
+        };
+        const updatedProjects = (config.projectDefinitions || []).map(p =>
+          p.id === existingEditing.id ? updatedDef : p
+        );
+        await db.evaluationConfigs.put({
+          ...config,
+          projectDefinitions: updatedProjects
+        });
+
+        // Recalcular notas existentes si el proyecto está en modo AVANCES o cambió su tope
+        const existingGrades = await db.projectGrades
+          .where('assignmentId')
+          .equals(assignment.id)
+          .filter(g => (g.projectId === existingEditing.id || g.projectNumber === existingEditing.number) && (g.periodId || 'I_PERIODO') === currentPeriodId)
+          .toArray();
+
+        if (existingGrades.length > 0) {
+          const recalculated = existingGrades.map(g => {
+            if (newProjectGradingMode === 'ADVANCES' && normalizedAdvances) {
+              const map: Record<string, ProjectAdvanceGradeEntry> = {};
+              let sumPct = 0;
+              normalizedAdvances.forEach(adv => {
+                const prev = g.advanceGrades?.[adv.id];
+                if (prev) {
+                  const cappedPct = Number(Math.min(adv.percentage, Math.max(0, Number(prev.percentageEarned) || 0)).toFixed(2));
+                  const advPts = adv.percentage > 0 ? Number(((cappedPct / adv.percentage) * (adv.totalPoints || 100)).toFixed(1)) : 0;
+                  map[adv.id] = { percentageEarned: cappedPct, pointsEarned: advPts };
+                  sumPct += cappedPct;
+                }
+              });
+              const finalPct = Number(Math.min(newItemPercentage, sumPct).toFixed(2));
+              const finalPts = newItemPercentage > 0 ? Number(((finalPct / newItemPercentage) * (newItemTotalPoints || 100)).toFixed(1)) : 0;
+              return { ...g, projectId: existingEditing.id, advanceGrades: map, percentageEarned: finalPct, pointsEarned: finalPts };
+            }
+            const cappedPct = Number(Math.min(newItemPercentage, Math.max(0, Number(g.percentageEarned) || 0)).toFixed(2));
+            const finalPts = newItemPercentage > 0 ? Number(((cappedPct / newItemPercentage) * (newItemTotalPoints || 100)).toFixed(1)) : 0;
+            return { ...g, projectId: existingEditing.id, percentageEarned: cappedPct, pointsEarned: finalPts };
+          });
+          await db.projectGrades.bulkPut(recalculated);
+        }
+      } else {
+        const newDef: RubricSubItemDef = {
+          id: `pdef-${Date.now()}`,
+          number: activeProjectDefinitions.length + 1,
+          title: newItemTitle.trim(),
+          percentage: newItemPercentage,
+          periodId: currentPeriodId,
+          totalPoints: newItemTotalPoints || 100,
+          gradingMode: newProjectGradingMode,
+          advances: normalizedAdvances
+        };
+        const updated = {
+          ...config,
+          projectDefinitions: [...(config.projectDefinitions || []), newDef]
+        };
+        await db.evaluationConfigs.put(updated);
+      }
     }
 
     setShowAddItemModal(null);
+    setEditingProjectDefId(null);
     setNewItemTitle('');
     onDataChanged();
   };
@@ -939,6 +1119,80 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         projectNumber: pDef.number,
         percentageEarned: finalPct,
         pointsEarned: finalPts
+      });
+    }
+    onDataChanged();
+  };
+
+  // Calificar un avance específico de un proyecto y recalcular la nota total del proyecto automáticamente
+  const handleUpdateProjectAdvanceByPointsOrPct = async (
+    studentId: string,
+    pDef: RubricSubItemDef,
+    advance: ProjectAdvanceDef,
+    inputValue: number,
+    isPointsInput: boolean
+  ) => {
+    const advTotalPts = advance.totalPoints || 100;
+    const advMaxPct = advance.percentage;
+
+    let advPct = 0;
+    let advPts = 0;
+
+    if (isPointsInput) {
+      advPts = Math.min(advTotalPts, Math.max(0, inputValue));
+      advPct = advTotalPts > 0 ? (advPts / advTotalPts) * advMaxPct : 0;
+    } else {
+      advPct = Math.min(advMaxPct, Math.max(0, inputValue));
+      advPts = advMaxPct > 0 ? (advPct / advMaxPct) * advTotalPts : 0;
+    }
+
+    advPct = Number(advPct.toFixed(2));
+    advPts = Number(advPts.toFixed(1));
+
+    const existing = projectGrades.find(g =>
+      g.assignmentId === assignment.id &&
+      g.studentId === studentId &&
+      (g.projectId === pDef.id || g.projectNumber === pDef.number) &&
+      (g.periodId || 'I_PERIODO') === currentPeriodId
+    );
+
+    const nextAdvanceGrades: Record<string, ProjectAdvanceGradeEntry> = {
+      ...(existing?.advanceGrades || {}),
+      [advance.id]: {
+        percentageEarned: advPct,
+        pointsEarned: advPts
+      }
+    };
+
+    // Sumar el porcentaje ganado de cada avance definido para obtener la nota real del proyecto
+    const definedAdvances = pDef.advances || [];
+    const totalEarnedPct = definedAdvances.reduce((acc, adv) => {
+      const entry = nextAdvanceGrades[adv.id];
+      return acc + (entry ? Math.min(adv.percentage, Math.max(0, Number(entry.percentageEarned) || 0)) : 0);
+    }, 0);
+
+    const finalPct = Number(Math.min(pDef.percentage, totalEarnedPct).toFixed(2));
+    const projectBasePts = pDef.totalPoints || 100;
+    const finalPts = pDef.percentage > 0 ? Number(((finalPct / pDef.percentage) * projectBasePts).toFixed(1)) : 0;
+
+    if (existing) {
+      await db.projectGrades.update(existing.id, {
+        projectId: pDef.id,
+        percentageEarned: finalPct,
+        pointsEarned: finalPts,
+        advanceGrades: nextAdvanceGrades
+      });
+    } else {
+      await db.projectGrades.add({
+        id: `pg-${studentId}-${pDef.id}-${currentPeriodId}`,
+        assignmentId: assignment.id,
+        studentId,
+        periodId: currentPeriodId,
+        projectId: pDef.id,
+        projectNumber: pDef.number,
+        percentageEarned: finalPct,
+        pointsEarned: finalPts,
+        advanceGrades: nextAdvanceGrades
       });
     }
     onDataChanged();
@@ -1214,8 +1468,34 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           });
 
           pProjects.forEach(pDef => {
+            const totalPts = pDef.totalPoints || 100;
+            if (pDef.gradingMode === 'ADVANCES' && pDef.advances && pDef.advances.length > 0) {
+              const advanceGrades: Record<string, ProjectAdvanceGradeEntry> = {};
+              let sumPct = 0;
+              pDef.advances.forEach(adv => {
+                const f = randFactor(isStruggling);
+                const advBase = adv.totalPoints || 100;
+                const advPct = Number((adv.percentage * f).toFixed(2));
+                const advPts = Number((advBase * f).toFixed(1));
+                advanceGrades[adv.id] = { percentageEarned: advPct, pointsEarned: advPts };
+                sumPct += advPct;
+              });
+              const finalPct = Number(Math.min(pDef.percentage, sumPct).toFixed(2));
+              const finalPts = pDef.percentage > 0 ? Number(((finalPct / pDef.percentage) * totalPts).toFixed(1)) : 0;
+              newProjects.push({
+                id: `pg-${st.id}-${pDef.id}-${pId}`,
+                assignmentId: assignment.id,
+                studentId: st.id,
+                periodId: pId,
+                projectId: pDef.id,
+                projectNumber: pDef.number,
+                percentageEarned: finalPct,
+                pointsEarned: finalPts,
+                advanceGrades
+              });
+              return;
+            }
             const f = randFactor(isStruggling);
-            const totalPts = pDef.totalPoints || 30;
             const pct = Number((pDef.percentage * f).toFixed(2));
             const pts = Number((totalPts * f).toFixed(1));
             newProjects.push({
@@ -2445,7 +2725,61 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {/* Selector de vista: Tarjetas (rápida móvil) vs Tabla completa */}
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    background: 'var(--bg-card-solid)',
+                    padding: '3px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    gap: '3px'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setAttendanceViewMode('CARDS')}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: attendanceViewMode === 'CARDS' ? '#4f46e5' : 'transparent',
+                        color: attendanceViewMode === 'CARDS' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                      title="Vista rápida por clase en tarjetas táctiles (ideal para teléfono)"
+                    >
+                      <LayoutGrid size={13} />
+                      <span>Tarjetas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttendanceViewMode('TABLE')}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: attendanceViewMode === 'TABLE' ? '#4f46e5' : 'transparent',
+                        color: attendanceViewMode === 'TABLE' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                      title="Vista matriz completa por fechas"
+                    >
+                      <Table2 size={13} />
+                      <span>Tabla</span>
+                    </button>
+                  </div>
+
                   <button
                     onClick={() => setShowAttendancePDFModal(true)}
                     className="btn btn-secondary btn-sm"
@@ -2453,7 +2787,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                     title="Generar e imprimir Reporte Oficial de Asistencia y Ausencias en PDF"
                   >
                     <Printer size={15} color="#ef4444" />
-                    <span>Reporte de Ausencias (PDF)</span>
+                    <span>Reporte PDF</span>
                   </button>
                   <button
                     onClick={() => {
@@ -2468,16 +2802,260 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
               </div>
 
-              <div ref={attendanceScrollRef} style={{ overflowX: 'auto', maxHeight: '72vh', position: 'relative' }}>
-                <table style={{
-                  width: `${600 + (Math.max(1, attendanceSessionsToDisplay.length) * 170)}px`,
-                  minWidth: '100%',
-                  tableLayout: 'fixed',
-                  borderCollapse: 'separate',
-                  borderSpacing: 0,
-                  textAlign: 'left',
-                  fontSize: '0.82rem'
-                }}>
+              {/* VISTA RÁPIDA EN TARJETAS (IDEAL PARA TELÉFONO, 1 TOQUE SIN SCROLL HORIZONTAL) */}
+              {attendanceViewMode === 'CARDS' ? (
+                <div style={{ padding: isMobileScreen ? '12px' : '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {attendanceSessionsToDisplay.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '36px 18px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '14px', border: '1px dashed var(--border-subtle)' }}>
+                      <CalendarCheck size={32} style={{ margin: '0 auto 10px', opacity: 0.5 }} />
+                      <div style={{ fontWeight: 800, marginBottom: '4px' }}>
+                        No hay fechas registradas en {attendancePeriodFilter === 'ANUAL' ? 'el año' : attendancePeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}
+                      </div>
+                      <p style={{ fontSize: '0.82rem', margin: '0 0 14px' }}>
+                        Crea una clase para pasar lista con un toque.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewSessionPeriodId(attendancePeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
+                          setShowAddSessionModal(true);
+                        }}
+                        className="btn btn-primary btn-sm"
+                      >
+                        <Plus size={15} /> + Registrar Primera Clase
+                      </button>
+                    </div>
+                  ) : (() => {
+                    const activeAttSession =
+                      attendanceSessionsToDisplay.find(s => s.id === selectedQuickAttSessionId) ||
+                      attendanceSessionsToDisplay[attendanceSessionsToDisplay.length - 1];
+
+                    const quickAttOptions = [
+                      { key: 'PRESENT', label: 'P', full: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
+                      { key: 'UNEXCUSED_ABSENCE', label: 'AI', full: 'Aus. Inj.', bg: 'var(--badge-absent-bg)', text: 'var(--badge-absent-text)', border: '#dc2626' },
+                      { key: 'TARDY', label: 'T', full: 'Tardía', bg: 'var(--badge-tardy-bg)', text: 'var(--badge-tardy-text)', border: '#4f46e5' },
+                      { key: 'LESSON_ESCAPE', label: 'ESC', full: 'Escape', bg: 'rgba(245, 158, 11, 0.2)', text: '#d97706', border: '#d97706' },
+                      { key: 'EXCUSED_ABSENCE', label: 'AJ', full: 'Aus. Just.', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
+                    ] as const;
+
+                    return (
+                      <>
+                        {/* Selector deslizable de fechas / clases */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            1. Selecciona la clase / fecha ({attendanceSessionsToDisplay.length}):
+                          </div>
+                          <div style={{
+                            display: 'flex',
+                            gap: '8px',
+                            overflowX: 'auto',
+                            paddingBottom: '4px',
+                            WebkitOverflowScrolling: 'touch'
+                          }}>
+                            {attendanceSessionsToDisplay.map(sess => {
+                              const isActive = sess.id === activeAttSession.id;
+                              return (
+                                <button
+                                  key={sess.id}
+                                  type="button"
+                                  onClick={() => setSelectedQuickAttSessionId(sess.id)}
+                                  style={{
+                                    flexShrink: 0,
+                                    padding: '8px 12px',
+                                    borderRadius: '10px',
+                                    border: isActive ? '1.5px solid #4f46e5' : '1px solid var(--border-subtle)',
+                                    background: isActive ? 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)' : 'var(--bg-surface)',
+                                    color: isActive ? '#ffffff' : 'var(--text-main)',
+                                    cursor: 'pointer',
+                                    textAlign: 'left',
+                                    minWidth: '112px'
+                                  }}
+                                >
+                                  <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{formatDateDMY(sess.date)}</div>
+                                  <div style={{ fontSize: '0.7rem', opacity: isActive ? 0.9 : 0.7 }}>
+                                    {sess.lessonsCount} lec. • {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Barra de acción masiva para la clase seleccionada */}
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)'
+                        }}>
+                          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                            Marcar todos ({formatDateDMY(activeAttSession.date)}):
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            {quickAttOptions.map(opt => (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                onClick={() => handleSetAllAttendance(activeAttSession.id, opt.key)}
+                                style={{
+                                  background: opt.bg,
+                                  color: opt.text,
+                                  border: `1.5px solid ${opt.border}`,
+                                  borderRadius: '8px',
+                                  padding: '6px 10px',
+                                  fontSize: '0.76rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                  minWidth: '40px'
+                                }}
+                                title={`Marcar a todos como ${opt.full}`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Lista de tarjetas de estudiantes (1 toque por estudiante) */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {filteredList.map((item, idx) => {
+                            const metrics = getAttendanceMetrics(item.studentId);
+                            const det = sessionDetails.find(d => d.sessionId === activeAttSession.id && d.studentId === item.studentId) || {
+                              attendance: 'PRESENT',
+                              cotidianoLevel: 3,
+                              observation: undefined as string | undefined
+                            };
+
+                            return (
+                              <div
+                                key={item.studentId}
+                                style={{
+                                  padding: '12px',
+                                  borderRadius: '14px',
+                                  background: 'var(--bg-card-solid)',
+                                  border: '1px solid var(--border-subtle)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '10px',
+                                  boxShadow: 'var(--shadow-sm)'
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.25 }}>
+                                      <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.8rem' }}>{idx + 1}.</span>
+                                      {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
+                                    </div>
+                                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                                      <span>Céd. {item.student.idNumber}</span>
+                                      <span>•</span>
+                                      <span style={{ color: '#dc2626', fontWeight: 700 }}>AI:{metrics.unexcused}</span>
+                                      <span style={{ color: '#d97706', fontWeight: 700 }}>ESC:{metrics.escapes}</span>
+                                      <span style={{ color: '#4f46e5', fontWeight: 700 }}>T:{metrics.tardies}</span>
+                                      <span style={{ color: '#16a34a', fontWeight: 700 }}>AJ:{metrics.excused}</span>
+                                    </div>
+                                  </div>
+
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                    <span style={{
+                                      padding: '4px 8px',
+                                      borderRadius: '8px',
+                                      background: 'rgba(79, 70, 229, 0.12)',
+                                      color: '#4f46e5',
+                                      fontWeight: 900,
+                                      fontSize: '0.8rem',
+                                      fontFamily: 'var(--font-mono)'
+                                    }}>
+                                      {metrics.finalAsisPercent}%
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentObservation(
+                                        activeAttSession,
+                                        item.studentId,
+                                        `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                        det.observation
+                                      )}
+                                      style={{
+                                        position: 'relative',
+                                        width: '34px',
+                                        height: '34px',
+                                        borderRadius: '8px',
+                                        border: det.observation ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                                        background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'var(--bg-surface)',
+                                        color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer'
+                                      }}
+                                      title={det.observation ? `Observación: "${det.observation}"` : 'Agregar observación'}
+                                    >
+                                      <MessageSquare size={15} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'repeat(5, 1fr)',
+                                  gap: '6px'
+                                }}>
+                                  {quickAttOptions.map(opt => {
+                                    const isSelected = det.attendance === opt.key;
+                                    return (
+                                      <button
+                                        key={opt.key}
+                                        type="button"
+                                        onClick={() => handleUpdateSessionDetail(activeAttSession.id, item.studentId, { attendance: opt.key as any })}
+                                        style={{
+                                          padding: '9px 4px',
+                                          borderRadius: '10px',
+                                          background: isSelected ? opt.bg : 'var(--bg-surface)',
+                                          color: isSelected ? opt.text : 'var(--text-muted)',
+                                          border: isSelected ? `2px solid ${opt.border}` : '1px solid var(--border-subtle)',
+                                          fontWeight: isSelected ? 900 : 700,
+                                          fontSize: '0.82rem',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          lineHeight: 1.1,
+                                          minHeight: '44px'
+                                        }}
+                                        title={opt.full}
+                                      >
+                                        <span>{opt.label}</span>
+                                        <span style={{ fontSize: '0.6rem', opacity: 0.85, marginTop: '2px' }}>{opt.full}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div ref={attendanceScrollRef} style={{ overflowX: 'auto', maxHeight: '72vh', position: 'relative', WebkitOverflowScrolling: 'touch' }}>
+                  <table className="mobile-unstick-table" style={{
+                    width: `${600 + (Math.max(1, attendanceSessionsToDisplay.length) * 170)}px`,
+                    minWidth: '100%',
+                    tableLayout: 'fixed',
+                    borderCollapse: 'separate',
+                    borderSpacing: 0,
+                    textAlign: 'left',
+                    fontSize: '0.82rem'
+                  }}>
                   <colgroup>
                     <col style={{ width: '40px' }} />
                     <col style={{ width: '210px' }} />
@@ -3055,6 +3633,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
 
@@ -3149,6 +3728,57 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                     </button>
                   </div>
 
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    background: 'var(--bg-main)',
+                    padding: '3px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    gap: '3px'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setCotidianoViewMode('CARDS')}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: cotidianoViewMode === 'CARDS' ? '#06b6d4' : 'transparent',
+                        color: cotidianoViewMode === 'CARDS' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                    >
+                      <LayoutGrid size={13} />
+                      <span>Tarjetas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCotidianoViewMode('TABLE')}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        background: cotidianoViewMode === 'TABLE' ? '#06b6d4' : 'transparent',
+                        color: cotidianoViewMode === 'TABLE' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                    >
+                      <Table2 size={13} />
+                      <span>Tabla</span>
+                    </button>
+                  </div>
+
                   <button
                     onClick={() => {
                       setNewSessionPeriodId(cotidianoPeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
@@ -3162,8 +3792,164 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
               </div>
 
-              <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+              {cotidianoViewMode === 'CARDS' ? (
+                <div style={{ padding: isMobileScreen ? '12px' : '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {cotidianoSessionsToDisplay.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: '36px 18px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '14px', border: '1px dashed var(--border-subtle)' }}>
+                      <Target size={32} style={{ margin: '0 auto 10px', opacity: 0.5 }} />
+                      <div style={{ fontWeight: 800 }}>No hay clases de cotidiano registradas</div>
+                    </div>
+                  ) : (() => {
+                    const activeCotSession =
+                      cotidianoSessionsToDisplay.find(s => s.id === selectedQuickCotSessionId) ||
+                      cotidianoSessionsToDisplay[cotidianoSessionsToDisplay.length - 1];
+                    const activeInd = indicators.find(i => i.id === activeCotSession.indicatorId);
+                    const cotLevels = [
+                      { level: 3 as const, label: '3', desc: 'Avanzado', bg: 'rgba(16, 185, 129, 0.16)', text: '#16a34a', border: '#16a34a' },
+                      { level: 2 as const, label: '2', desc: 'Interm.', bg: 'rgba(245, 158, 11, 0.16)', text: '#d97706', border: '#d97706' },
+                      { level: 1 as const, label: '1', desc: 'Inicial', bg: 'rgba(239, 68, 68, 0.14)', text: '#dc2626', border: '#dc2626' },
+                      { level: 0 as const, label: '0', desc: 'Aus/NE', bg: 'rgba(148, 163, 184, 0.18)', text: '#64748b', border: '#64748b' }
+                    ];
+
+                    return (
+                      <>
+                        <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px', WebkitOverflowScrolling: 'touch' }}>
+                          {cotidianoSessionsToDisplay.map(sess => {
+                            const isActive = sess.id === activeCotSession.id;
+                            return (
+                              <button
+                                key={sess.id}
+                                type="button"
+                                onClick={() => setSelectedQuickCotSessionId(sess.id)}
+                                style={{
+                                  flexShrink: 0,
+                                  padding: '8px 12px',
+                                  borderRadius: '10px',
+                                  border: isActive ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                                  background: isActive ? 'linear-gradient(135deg, #06b6d4 0%, #0284c7 100%)' : 'var(--bg-surface)',
+                                  color: isActive ? '#ffffff' : 'var(--text-main)',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                  minWidth: '112px'
+                                }}
+                              >
+                                <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{formatDateDMY(sess.date)}</div>
+                                <div style={{ fontSize: '0.7rem', opacity: isActive ? 0.92 : 0.7 }}>{sess.lessonsCount} lec.</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeInd && (
+                          <div style={{ padding: '8px 12px', borderRadius: '10px', background: 'rgba(6, 182, 212, 0.1)', border: '1px solid rgba(6, 182, 212, 0.25)', fontSize: '0.78rem' }}>
+                            <strong style={{ color: '#0891b2' }}>{activeInd.code}:</strong> {activeInd.description}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {cotidianoStudentsList.map((item, idx) => {
+                            const det = sessionDetails.find(d => d.sessionId === activeCotSession.id && d.studentId === item.studentId) || {
+                              attendance: 'PRESENT',
+                              cotidianoLevel: 3,
+                              observation: undefined as string | undefined
+                            };
+                            return (
+                              <div
+                                key={item.studentId}
+                                style={{
+                                  padding: '12px',
+                                  borderRadius: '14px',
+                                  background: 'var(--bg-card-solid)',
+                                  border: '1px solid var(--border-subtle)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '10px'
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+                                    <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.8rem' }}>{idx + 1}.</span>
+                                    {item.student.firstLastName} {item.student.firstName}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span style={{
+                                      padding: '3px 8px',
+                                      borderRadius: '8px',
+                                      background: 'rgba(6, 182, 212, 0.12)',
+                                      color: '#0891b2',
+                                      fontWeight: 900,
+                                      fontSize: '0.8rem',
+                                      fontFamily: 'var(--font-mono)'
+                                    }}>
+                                      {item.cotidianoPts}%
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentObservation(
+                                        activeCotSession,
+                                        item.studentId,
+                                        `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                        det.observation
+                                      )}
+                                      style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '8px',
+                                        border: det.observation ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
+                                        background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'var(--bg-surface)',
+                                        color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      <MessageSquare size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+                                  {cotLevels.map(opt => {
+                                    const isSelected = det.cotidianoLevel === opt.level;
+                                    return (
+                                      <button
+                                        key={opt.level}
+                                        type="button"
+                                        onClick={() => handleUpdateSessionDetail(activeCotSession.id, item.studentId, { cotidianoLevel: opt.level })}
+                                        style={{
+                                          padding: '8px 4px',
+                                          borderRadius: '10px',
+                                          background: isSelected ? opt.bg : 'var(--bg-surface)',
+                                          color: isSelected ? opt.text : 'var(--text-muted)',
+                                          border: isSelected ? `2px solid ${opt.border}` : '1px solid var(--border-subtle)',
+                                          fontWeight: isSelected ? 900 : 700,
+                                          fontSize: '0.84rem',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          alignItems: 'center',
+                                          minHeight: '44px',
+                                          justifyContent: 'center'
+                                        }}
+                                      >
+                                        <span>N{opt.label}</span>
+                                        <span style={{ fontSize: '0.62rem', opacity: 0.85 }}>{opt.desc}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto', maxHeight: '72vh', WebkitOverflowScrolling: 'touch' }}>
+                  <table className="mobile-unstick-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
                   <thead style={{ position: 'sticky', top: 0, zIndex: 40, borderBottom: '2px solid var(--border-subtle)' }}>
                     <tr>
                       <th style={{
@@ -3430,6 +4216,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
 
@@ -3808,19 +4595,99 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           )}
 
           {/* ========================================================
-              TAB 6: PROYECTOS (CALIFICACIÓN BIDIRECCIONAL + BORRADO)
+              TAB 6: PROYECTOS (NOTA ÚNICA O DIVIDIDO EN AVANCES + MÓVIL)
              ======================================================== */}
           {activeTab === 'PROYECTOS' && (
-            <div className="glass-panel" style={{ padding: '24px' }}>
+            <div className="glass-panel" style={{ padding: isMobileScreen ? '14px' : '24px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
                 <div>
                   <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Registro de Proyectos</h3>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                    Tope asignado a Proyectos: <strong>{proyectosMaxWeight}%</strong>
+                  <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                    Tope asignado a Proyectos: <strong>{proyectosMaxWeight}%</strong> • Puedes calificar con nota única o dividir cada proyecto en avances.
                   </p>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  {/* Selector Puntos vs Porcentaje */}
+                  <div style={{
+                    display: 'flex',
+                    background: 'var(--bg-surface)',
+                    borderRadius: '8px',
+                    padding: '3px',
+                    border: '1px solid var(--border-subtle)'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setScoringInputMode('POINTS')}
+                      className={`btn btn-sm ${scoringInputMode === 'POINTS' ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+                    >
+                      <Hash size={13} />
+                      Por Nota (Pts)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScoringInputMode('PERCENTAGE')}
+                      className={`btn btn-sm ${scoringInputMode === 'PERCENTAGE' ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+                    >
+                      <Percent size={13} />
+                      Por %
+                    </button>
+                  </div>
+
+                  {/* Selector Tarjetas (móvil) vs Tabla */}
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    background: 'var(--bg-surface)',
+                    padding: '3px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-subtle)',
+                    gap: '3px'
+                  }}>
+                    <button
+                      type="button"
+                      onClick={() => setProjectsViewMode('CARDS')}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        background: projectsViewMode === 'CARDS' ? '#4f46e5' : 'transparent',
+                        color: projectsViewMode === 'CARDS' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                    >
+                      <LayoutGrid size={13} />
+                      <span>Tarjetas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProjectsViewMode('TABLE')}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        background: projectsViewMode === 'TABLE' ? '#4f46e5' : 'transparent',
+                        color: projectsViewMode === 'TABLE' ? '#ffffff' : 'var(--text-muted)'
+                      }}
+                    >
+                      <Table2 size={13} />
+                      <span>Tabla</span>
+                    </button>
+                  </div>
+
                   <div style={{
                     padding: '6px 12px',
                     borderRadius: '8px',
@@ -3834,12 +4701,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   </div>
 
                   <button
-                    onClick={() => {
-                      setNewItemTitle(`Proyecto ${activeProjectDefinitions.length + 1}`);
-                      setNewItemPercentage(Math.max(1, proyectosMaxWeight - proyectosCurrentSum));
-                      setNewItemTotalPoints(100);
-                      setShowAddItemModal('PROYECTO');
-                    }}
+                    type="button"
+                    onClick={openNewProjectModal}
                     disabled={proyectosCurrentSum >= proyectosMaxWeight}
                     className="btn btn-primary btn-sm"
                   >
@@ -3850,116 +4713,505 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               </div>
 
               {activeProjectDefinitions.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '12px', border: '1px dashed var(--border-subtle)' }}>
+                <div style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--text-muted)', background: 'var(--bg-surface)', borderRadius: '12px', border: '1px dashed var(--border-subtle)' }}>
                   <FolderGit2 size={32} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
                   <div style={{ fontWeight: 700 }}>No hay proyectos registrados en el {selectedPeriod === 'I_PERIODO' ? 'I Periodo' : 'II Periodo'}</div>
-                  <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>Tienes los {proyectosMaxWeight}% del rubro disponibles.</div>
+                  <div style={{ fontSize: '0.85rem', marginTop: '4px' }}>Tienes {proyectosMaxWeight}% disponibles. Puedes crear proyectos de nota única o divididos en avances.</div>
                 </div>
+              ) : projectsViewMode === 'CARDS' ? (
+                /* VISTA EN TARJETAS PARA PROYECTOS (IDEAL PARA MÓVIL Y AVANCES) */
+                (() => {
+                  const activeProj =
+                    activeProjectDefinitions.find(p => p.id === selectedQuickProjectId) ||
+                    activeProjectDefinitions[0];
+                  const isAdvancesMode = activeProj.gradingMode === 'ADVANCES' && (activeProj.advances?.length || 0) > 0;
+                  const advancesList = isAdvancesMode ? (activeProj.advances || []) : [];
+
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      {/* Selector de proyecto + acciones */}
+                      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px', WebkitOverflowScrolling: 'touch' }}>
+                        {activeProjectDefinitions.map(p => {
+                          const isActive = p.id === activeProj.id;
+                          const hasAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setSelectedQuickProjectId(p.id)}
+                              style={{
+                                flexShrink: 0,
+                                padding: '8px 12px',
+                                borderRadius: '10px',
+                                border: isActive ? '1.5px solid #4f46e5' : '1px solid var(--border-subtle)',
+                                background: isActive ? 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)' : 'var(--bg-surface)',
+                                color: isActive ? '#ffffff' : 'var(--text-main)',
+                                cursor: 'pointer',
+                                textAlign: 'left'
+                              }}
+                            >
+                              <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{p.title}</div>
+                              <div style={{ fontSize: '0.7rem', opacity: isActive ? 0.92 : 0.72 }}>
+                                {p.percentage}% • {hasAdv ? `${p.advances?.length} avances` : 'Nota única'}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Cabecera del proyecto activo */}
+                      <div style={{
+                        padding: '10px 14px',
+                        borderRadius: '12px',
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '8px'
+                      }}>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span>{activeProj.title}</span>
+                            <span className="badge" style={{
+                              background: isAdvancesMode ? 'rgba(99, 102, 241, 0.14)' : 'rgba(16, 185, 129, 0.14)',
+                              color: isAdvancesMode ? '#4f46e5' : '#059669',
+                              fontSize: '0.7rem',
+                              fontWeight: 800
+                            }}>
+                              {isAdvancesMode ? `Por Avances (${advancesList.length})` : 'Nota Única'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                            Valor total: <strong>{activeProj.percentage}%</strong> • Base: <strong>{activeProj.totalPoints || 100} pts</strong>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            onClick={() => openEditProjectModal(activeProj)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: '0.75rem', padding: '5px 10px' }}
+                            title="Configurar modalidad (nota única o avances) y porcentajes"
+                          >
+                            <Edit3 size={13} />
+                            <span>{isAdvancesMode ? 'Editar Avances' : 'Dividir en Avances'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProject(activeProj.id, activeProj.title)}
+                            className="btn btn-secondary btn-sm"
+                            style={{ color: '#ef4444', padding: '5px 8px' }}
+                            title="Eliminar proyecto"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Tarjetas de calificación por estudiante */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {filteredList.map((item, idx) => {
+                          const pg = projectGrades.find(g =>
+                            g.assignmentId === assignment.id &&
+                            g.studentId === item.studentId &&
+                            (g.projectId === activeProj.id || g.projectNumber === activeProj.number) &&
+                            (g.periodId || 'I_PERIODO') === currentPeriodId
+                          );
+                          const pctVal = pg ? pg.percentageEarned : 0;
+                          const totalPts = activeProj.totalPoints || 100;
+                          const ptsVal = pg && pg.pointsEarned !== undefined
+                            ? pg.pointsEarned
+                            : activeProj.percentage > 0
+                              ? Number(((pctVal / activeProj.percentage) * totalPts).toFixed(1))
+                              : 0;
+
+                          return (
+                            <div
+                              key={item.studentId}
+                              style={{
+                                padding: '12px',
+                                borderRadius: '14px',
+                                background: 'var(--bg-card-solid)',
+                                border: '1px solid var(--border-subtle)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '10px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+                                  <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.78rem' }}>{idx + 1}.</span>
+                                  {item.student.firstLastName} {item.student.firstName}
+                                </div>
+                                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                  <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#4f46e5', fontFamily: 'var(--font-mono)' }}>
+                                    {pctVal}% / {activeProj.percentage}%
+                                  </div>
+                                  <div style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
+                                    Nota: {ptsVal} / {totalPts}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {isAdvancesMode ? (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '8px' }}>
+                                  {advancesList.map(adv => {
+                                    const entry = pg?.advanceGrades?.[adv.id];
+                                    const advPct = entry ? entry.percentageEarned : 0;
+                                    const advBasePts = adv.totalPoints || 100;
+                                    const advPts = entry && entry.pointsEarned !== undefined
+                                      ? entry.pointsEarned
+                                      : adv.percentage > 0
+                                        ? Number(((advPct / adv.percentage) * advBasePts).toFixed(1))
+                                        : 0;
+
+                                    return (
+                                      <div
+                                        key={adv.id}
+                                        style={{
+                                          padding: '8px 10px',
+                                          borderRadius: '10px',
+                                          background: 'var(--bg-surface)',
+                                          border: '1px solid var(--border-subtle)',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: '5px'
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-main)' }}>{adv.title}</span>
+                                          <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#6366f1' }}>{adv.percentage}%</span>
+                                        </div>
+                                        {scoringInputMode === 'POINTS' ? (
+                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                            <input
+                                              type="number"
+                                              step="0.5"
+                                              min={0}
+                                              max={advBasePts}
+                                              value={advPts}
+                                              onFocus={(ev) => ev.target.select()}
+                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, true)}
+                                              style={{ width: '74px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.88rem' }}
+                                            />
+                                            <span style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 700 }}>
+                                              / {advBasePts} pts → {advPct}%
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                            <input
+                                              type="number"
+                                              step="0.1"
+                                              min={0}
+                                              max={adv.percentage}
+                                              value={advPct}
+                                              onFocus={(ev) => ev.target.select()}
+                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, false)}
+                                              style={{ width: '74px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.88rem' }}
+                                            />
+                                            <span style={{ fontSize: '0.72rem', color: '#10b981', fontWeight: 700 }}>
+                                              / {adv.percentage}% ({advPts} pts)
+                                            </span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
+                                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                                    {scoringInputMode === 'POINTS' ? `Nota obtenida (0 - ${totalPts} pts):` : `Porcentaje obtenido (0 - ${activeProj.percentage}%):`}
+                                  </span>
+                                  {scoringInputMode === 'POINTS' ? (
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min={0}
+                                      max={totalPts}
+                                      value={ptsVal}
+                                      onFocus={(ev) => ev.target.select()}
+                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, true)}
+                                      style={{ width: '84px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.9rem' }}
+                                    />
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      step="0.1"
+                                      min={0}
+                                      max={activeProj.percentage}
+                                      value={pctVal}
+                                      onFocus={(ev) => ev.target.select()}
+                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, false)}
+                                      style={{ width: '84px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.9rem' }}
+                                    />
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()
               ) : (
-                <div style={{ overflowX: 'auto' }}>
+                /* VISTA TABLA COMPLETA CON SOPORTE DE AVANCES Y CÁLCULO AUTOMÁTICO */
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                     <thead style={{ background: 'var(--bg-surface)', borderBottom: '2px solid var(--border-subtle)' }}>
                       <tr>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px', minWidth: '180px' }}>Estudiante</th>
-                        {activeProjectDefinitions.map(p => (
-                          <th key={p.id} style={{ padding: '10px', textAlign: 'center', minWidth: '140px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                              <span style={{ fontWeight: 700 }}>{p.title}</span>
-                              <button
-                                onClick={() => handleDeleteProject(p.id, p.title)}
-                                style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
-                                title="Eliminar este proyecto y liberar porcentaje"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
-                            <div style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 800 }}>Valor: {p.percentage}% • Base: {p.totalPoints || 100} pts</div>
-                          </th>
-                        ))}
+                        {activeProjectDefinitions.map(p => {
+                          const isAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
+                          if (!isAdv) {
+                            return (
+                              <th key={p.id} style={{ padding: '10px', textAlign: 'center', minWidth: '150px', borderLeft: '1px solid var(--border-subtle)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                                  <span style={{ fontWeight: 800 }}>{p.title}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditProjectModal(p)}
+                                    style={{ background: 'none', border: 'none', color: '#6366f1', cursor: 'pointer', padding: '2px' }}
+                                    title="Editar proyecto o dividir en avances"
+                                  >
+                                    <Edit3 size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteProject(p.id, p.title)}
+                                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
+                                    title="Eliminar este proyecto y liberar porcentaje"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 800 }}>
+                                  Nota Única • {p.percentage}% • {p.totalPoints || 100} pts
+                                </div>
+                              </th>
+                            );
+                          }
+
+                          return (
+                            <React.Fragment key={p.id}>
+                              {(p.advances || []).map(adv => (
+                                <th key={adv.id} style={{ padding: '10px 8px', textAlign: 'center', minWidth: '130px', borderLeft: '1px solid var(--border-subtle)', background: 'rgba(99, 102, 241, 0.04)' }}>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#6366f1', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                                    {p.title}
+                                  </div>
+                                  <div style={{ fontWeight: 800, fontSize: '0.82rem', marginTop: '2px' }}>{adv.title}</div>
+                                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                                    Valor: {adv.percentage}% • {adv.totalPoints || 100} pts
+                                  </div>
+                                </th>
+                              ))}
+                              <th style={{ padding: '10px 8px', textAlign: 'center', minWidth: '135px', borderLeft: '1px dashed rgba(99, 102, 241, 0.4)', borderRight: '1px solid var(--border-subtle)', background: 'rgba(79, 70, 229, 0.09)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                                  <Layers size={13} color="#4f46e5" />
+                                  <span style={{ fontWeight: 800, color: '#4f46e5' }}>{p.title}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditProjectModal(p)}
+                                    style={{ background: 'none', border: 'none', color: '#4f46e5', cursor: 'pointer', padding: '2px' }}
+                                    title="Editar avances y valores de este proyecto"
+                                  >
+                                    <Edit3 size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteProject(p.id, p.title)}
+                                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '2px' }}
+                                    title="Eliminar este proyecto"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div style={{ fontSize: '0.7rem', color: '#4f46e5', fontWeight: 800 }}>
+                                  Nota Auto ({p.percentage}%)
+                                </div>
+                              </th>
+                            </React.Fragment>
+                          );
+                        })}
                         <th style={{ padding: '10px', textAlign: 'center', fontWeight: 800, color: '#4f46e5' }}>Total Proyectos ({proyectosMaxWeight}%)</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredList.map((item, idx) => (
-                        <tr
-                          key={item.studentId}
-                          className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                          onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                          onClick={() => setActiveGradingStudentId(item.studentId)}
-                          style={{ borderBottom: '1px solid var(--border-subtle)' }}
-                        >
-                          <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
-                          <td style={{ padding: '10px 14px', fontWeight: 700 }}>
-                            {item.student.firstLastName} {item.student.firstName}
-                          </td>
+                      {filteredList.map((item, idx) => {
+                        let excelColCounter = 0;
+                        return (
+                          <tr
+                            key={item.studentId}
+                            className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                            onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                            onClick={() => setActiveGradingStudentId(item.studentId)}
+                            style={{ borderBottom: '1px solid var(--border-subtle)' }}
+                          >
+                            <td style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>{idx + 1}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 700 }}>
+                              {item.student.firstLastName} {item.student.firstName}
+                            </td>
 
-                          {activeProjectDefinitions.map((p, pIdx) => {
-                            const pg = projectGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.projectId === p.id || g.projectNumber === p.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
-                            const pctVal = pg ? pg.percentageEarned : 0;
-                            const totalPts = p.totalPoints || 100;
-                            const ptsVal = pg && pg.pointsEarned !== undefined ? pg.pointsEarned : Number(((pctVal / p.percentage) * totalPts).toFixed(1));
+                            {activeProjectDefinitions.map(p => {
+                              const pg = projectGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.projectId === p.id || g.projectNumber === p.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
+                              const pctVal = pg ? pg.percentageEarned : 0;
+                              const totalPts = p.totalPoints || 100;
+                              const ptsVal = pg && pg.pointsEarned !== undefined
+                                ? pg.pointsEarned
+                                : p.percentage > 0
+                                  ? Number(((pctVal / p.percentage) * totalPts).toFixed(1))
+                                  : 0;
+                              const isAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
 
-                            return (
-                              <td key={p.id} style={{ padding: '8px', textAlign: 'center' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                  {scoringInputMode === 'POINTS' ? (
-                                    <>
-                                      <input
-                                        type="number"
-                                        step="0.5"
-                                        max={totalPts}
-                                        min={0}
-                                        value={ptsVal}
-                                        data-excel-table="proyectos"
-                                        data-row={idx}
-                                        data-col={pIdx}
-                                        onKeyDown={(ev) => handleExcelKeyDown(ev, idx, pIdx, filteredList.length, 'proyectos')}
-                                        onFocus={(ev) => {
-                                          setActiveGradingStudentId(item.studentId);
-                                          ev.target.select();
-                                        }}
-                                        onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, true)}
-                                        style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-                                      />
-                                      <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700 }}>
-                                        = {pctVal}% / {p.percentage}%
-                                      </span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <input
-                                        type="number"
-                                        step="0.1"
-                                        max={p.percentage}
-                                        min={0}
-                                        value={pctVal}
-                                        data-excel-table="proyectos"
-                                        data-row={idx}
-                                        data-col={pIdx}
-                                        onKeyDown={(ev) => handleExcelKeyDown(ev, idx, pIdx, filteredList.length, 'proyectos')}
-                                        onFocus={(ev) => {
-                                          setActiveGradingStudentId(item.studentId);
-                                          ev.target.select();
-                                        }}
-                                        onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, false)}
-                                        style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
-                                      />
-                                      <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
-                                        Nota: {ptsVal} / {totalPts}
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            );
-                          })}
+                              if (!isAdv) {
+                                const colIdx = excelColCounter++;
+                                return (
+                                  <td key={p.id} style={{ padding: '8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                                      {scoringInputMode === 'POINTS' ? (
+                                        <>
+                                          <input
+                                            type="number"
+                                            step="0.5"
+                                            max={totalPts}
+                                            min={0}
+                                            value={ptsVal}
+                                            data-excel-table="proyectos"
+                                            data-row={idx}
+                                            data-col={colIdx}
+                                            onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                            onFocus={(ev) => {
+                                              setActiveGradingStudentId(item.studentId);
+                                              ev.target.select();
+                                            }}
+                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, true)}
+                                            style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                          />
+                                          <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700 }}>
+                                            = {pctVal}% / {p.percentage}%
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <input
+                                            type="number"
+                                            step="0.1"
+                                            max={p.percentage}
+                                            min={0}
+                                            value={pctVal}
+                                            data-excel-table="proyectos"
+                                            data-row={idx}
+                                            data-col={colIdx}
+                                            onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                            onFocus={(ev) => {
+                                              setActiveGradingStudentId(item.studentId);
+                                              ev.target.select();
+                                            }}
+                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, false)}
+                                            style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                          />
+                                          <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
+                                            Nota: {ptsVal} / {totalPts}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
+                                );
+                              }
 
-                          <td style={{ padding: '10px', textAlign: 'center', fontWeight: 800, fontFamily: 'var(--font-mono)', color: '#4f46e5' }}>
-                            {item.proyectosPts}%
-                          </td>
-                        </tr>
-                      ))}
+                              return (
+                                <React.Fragment key={p.id}>
+                                  {(p.advances || []).map(adv => {
+                                    const colIdx = excelColCounter++;
+                                    const entry = pg?.advanceGrades?.[adv.id];
+                                    const advPct = entry ? entry.percentageEarned : 0;
+                                    const advBasePts = adv.totalPoints || 100;
+                                    const advPts = entry && entry.pointsEarned !== undefined
+                                      ? entry.pointsEarned
+                                      : adv.percentage > 0
+                                        ? Number(((advPct / adv.percentage) * advBasePts).toFixed(1))
+                                        : 0;
+
+                                    return (
+                                      <td key={adv.id} style={{ padding: '8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                                          {scoringInputMode === 'POINTS' ? (
+                                            <>
+                                              <input
+                                                type="number"
+                                                step="0.5"
+                                                max={advBasePts}
+                                                min={0}
+                                                value={advPts}
+                                                data-excel-table="proyectos"
+                                                data-row={idx}
+                                                data-col={colIdx}
+                                                onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                                onFocus={(ev) => {
+                                                  setActiveGradingStudentId(item.studentId);
+                                                  ev.target.select();
+                                                }}
+                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, true)}
+                                                style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                              />
+                                              <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                                = {advPct}% / {adv.percentage}%
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <input
+                                                type="number"
+                                                step="0.1"
+                                                max={adv.percentage}
+                                                min={0}
+                                                value={advPct}
+                                                data-excel-table="proyectos"
+                                                data-row={idx}
+                                                data-col={colIdx}
+                                                onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                                onFocus={(ev) => {
+                                                  setActiveGradingStudentId(item.studentId);
+                                                  ev.target.select();
+                                                }}
+                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, false)}
+                                                style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                              />
+                                              <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
+                                                {advPts} / {advBasePts} pts
+                                              </span>
+                                            </>
+                                          )}
+                                        </div>
+                                      </td>
+                                    );
+                                  })}
+
+                                  {/* Columna calculada automáticamente del Proyecto */}
+                                  <td style={{ padding: '8px', textAlign: 'center', borderLeft: '1px dashed rgba(99, 102, 241, 0.4)', borderRight: '1px solid var(--border-subtle)', background: 'rgba(79, 70, 229, 0.05)' }}>
+                                    <div style={{ fontWeight: 900, fontFamily: 'var(--font-mono)', color: '#4f46e5', fontSize: '0.88rem' }}>
+                                      {pctVal}%
+                                    </div>
+                                    <div style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
+                                      Nota: {ptsVal} / {totalPts}
+                                    </div>
+                                  </td>
+                                </React.Fragment>
+                              );
+                            })}
+
+                            <td style={{ padding: '10px', textAlign: 'center', fontWeight: 800, fontFamily: 'var(--font-mono)', color: '#4f46e5' }}>
+                              {item.proyectosPts}%
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -5113,104 +6365,325 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
       )}
 
-      {/* Modal para agregar sub-ítem con Valor Porcentual Y Puntos Totales */}
-      {showAddItemModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.7)',
-          backdropFilter: 'blur(6px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 100,
-          padding: '20px'
-        }}>
-          <div className="glass-panel" style={{ width: '100%', maxWidth: '500px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>
-              + Agregar {showAddItemModal === 'TAREA' ? 'Nueva Tarea' : showAddItemModal === 'EVALUACION' ? 'Nueva Evaluación' : 'Nuevo Proyecto'}
-            </h3>
+      {/* Modal para agregar/editar sub-ítem con Valor Porcentual, Puntos Totales y (en Proyectos) Avances */}
+      {showAddItemModal && (() => {
+        const editingProj = editingProjectDefId
+          ? (config.projectDefinitions || []).find(p => p.id === editingProjectDefId)
+          : undefined;
+        const maxRubric = showAddItemModal === 'TAREA'
+          ? tareasMaxWeight
+          : showAddItemModal === 'EVALUACION'
+            ? evaluacionesMaxWeight
+            : proyectosMaxWeight;
+        const availableRubric = showAddItemModal === 'TAREA'
+          ? tareasMaxWeight - tareasCurrentSum
+          : showAddItemModal === 'EVALUACION'
+            ? evaluacionesMaxWeight - evaluacionesCurrentSum
+            : proyectosMaxWeight - (proyectosCurrentSum - (editingProj?.percentage || 0));
+        const advancesPctSum = Number(
+          newProjectAdvances.reduce((acc, a) => acc + (Number(a.percentage) || 0), 0).toFixed(2)
+        );
+        const advancesExceed = advancesPctSum > (Number(newItemPercentage) || 0) + 0.01;
+        const advancesExact = Math.abs(advancesPctSum - (Number(newItemPercentage) || 0)) <= 0.01;
 
-            <div style={{
-              padding: '10px 14px',
-              borderRadius: '8px',
-              background: 'rgba(79, 70, 229, 0.1)',
-              border: '1px solid rgba(79, 70, 229, 0.25)',
-              fontSize: '0.8rem',
-              color: 'var(--text-main)'
+        return (
+          <div className="modal-overlay" style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0,0,0,0.7)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px'
+          }}>
+            <div className="glass-panel modal-content" style={{
+              width: '100%',
+              maxWidth: showAddItemModal === 'PROYECTO' && newProjectGradingMode === 'ADVANCES' ? '620px' : '500px',
+              maxHeight: '92dvh',
+              overflowY: 'auto',
+              padding: '22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px'
             }}>
-              Tope máximo del rubro:{' '}
-              <strong>
-                {showAddItemModal === 'TAREA' ? tareasMaxWeight : showAddItemModal === 'EVALUACION' ? evaluacionesMaxWeight : proyectosMaxWeight}%
-              </strong>
-              {' '}• Disponible:{' '}
-              <strong style={{ color: '#10b981' }}>
-                {(showAddItemModal === 'TAREA' ? tareasMaxWeight - tareasCurrentSum : showAddItemModal === 'EVALUACION' ? evaluacionesMaxWeight - evaluacionesCurrentSum : proyectosMaxWeight - proyectosCurrentSum).toFixed(2)}%
-              </strong>
-            </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>
+                  {editingProj
+                    ? `Configurar ${editingProj.title}`
+                    : `+ Agregar ${showAddItemModal === 'TAREA' ? 'Nueva Tarea' : showAddItemModal === 'EVALUACION' ? 'Nueva Evaluación' : 'Nuevo Proyecto'}`}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => { setShowAddItemModal(null); setEditingProjectDefId(null); }}
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '6px', borderRadius: '8px' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
 
-            <div>
-              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
-                Nombre / Título:
-              </label>
-              <input
-                type="text"
-                placeholder="Ej. Tarea 3: Síntesis de lectura..."
-                value={newItemTitle}
-                onChange={(e) => setNewItemTitle(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)' }}
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
-                  Valor Porcentual (%):
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max={showAddItemModal === 'TAREA' ? tareasMaxWeight - tareasCurrentSum : showAddItemModal === 'EVALUACION' ? evaluacionesMaxWeight - evaluacionesCurrentSum : proyectosMaxWeight - proyectosCurrentSum}
-                  value={newItemPercentage}
-                  onChange={(e) => setNewItemPercentage(parseFloat(e.target.value) || 0)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontWeight: 700 }}
-                />
+              <div style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                background: 'rgba(79, 70, 229, 0.1)',
+                border: '1px solid rgba(79, 70, 229, 0.25)',
+                fontSize: '0.8rem',
+                color: 'var(--text-main)'
+              }}>
+                Tope máximo del rubro: <strong>{maxRubric}%</strong> • Disponible:{' '}
+                <strong style={{ color: '#10b981' }}>{Math.max(0, availableRubric).toFixed(2)}%</strong>
               </div>
 
               <div>
                 <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
-                  Puntos Totales / Base Nota:
+                  Nombre / Título:
                 </label>
                 <input
-                  type="number"
-                  step="1"
-                  min="1"
-                  value={newItemTotalPoints}
-                  onChange={(e) => setNewItemTotalPoints(parseInt(e.target.value) || 100)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontWeight: 700 }}
+                  type="text"
+                  className="input-field"
+                  placeholder={showAddItemModal === 'PROYECTO' ? 'Ej. Proyecto Integrador de Especialidad...' : 'Ej. Tarea 3: Síntesis de lectura...'}
+                  value={newItemTitle}
+                  onChange={(e) => setNewItemTitle(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)' }}
                 />
               </div>
-            </div>
 
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-              Podrás calificar digitando la <strong>nota/puntos</strong> o digitando el <strong>porcentaje directo</strong>. El sistema convertirá el valor automáticamente.
-            </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                    Valor Total (%):
+                  </label>
+                  <input
+                    type="number"
+                    className="input-field"
+                    step="0.5"
+                    min="0.5"
+                    max={availableRubric}
+                    value={newItemPercentage}
+                    onChange={(e) => setNewItemPercentage(parseFloat(e.target.value) || 0)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontWeight: 700 }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-              <button onClick={() => setShowAddItemModal(null)} className="btn btn-secondary">
-                Cancelar
-              </button>
-              <button onClick={handleAddSubItem} className="btn btn-primary">
-                Guardar y Habilitar
-              </button>
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                    {showAddItemModal === 'PROYECTO' && newProjectGradingMode === 'ADVANCES' ? 'Base Nota Final (Pts):' : 'Puntos Totales / Base Nota:'}
+                  </label>
+                  <input
+                    type="number"
+                    className="input-field"
+                    step="1"
+                    min="1"
+                    value={newItemTotalPoints}
+                    onChange={(e) => setNewItemTotalPoints(parseInt(e.target.value) || 100)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-main)', fontWeight: 700 }}
+                  />
+                </div>
+              </div>
+
+              {/* Exclusivo para PROYECTOS: elegir entre Nota Única o Dividido en Avances */}
+              {showAddItemModal === 'PROYECTO' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.8rem', fontWeight: 800, display: 'block', marginBottom: '6px' }}>
+                      ¿Cómo deseas calificar este proyecto?
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setNewProjectGradingMode('SINGLE')}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          border: newProjectGradingMode === 'SINGLE' ? '2px solid #4f46e5' : '1px solid var(--border-subtle)',
+                          background: newProjectGradingMode === 'SINGLE' ? 'rgba(79, 70, 229, 0.12)' : 'var(--bg-surface)',
+                          color: 'var(--text-main)',
+                          textAlign: 'left',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: '0.84rem', color: newProjectGradingMode === 'SINGLE' ? '#4f46e5' : 'var(--text-main)' }}>
+                          Nota Única
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          Se asigna una sola calificación final al proyecto.
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewProjectGradingMode('ADVANCES');
+                          if (newProjectAdvances.length === 0) {
+                            setNewProjectAdvances(buildDefaultProjectAdvances(newItemPercentage, newItemTotalPoints));
+                          }
+                        }}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          border: newProjectGradingMode === 'ADVANCES' ? '2px solid #4f46e5' : '1px solid var(--border-subtle)',
+                          background: newProjectGradingMode === 'ADVANCES' ? 'rgba(79, 70, 229, 0.12)' : 'var(--bg-surface)',
+                          color: 'var(--text-main)',
+                          textAlign: 'left',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, fontSize: '0.84rem', color: newProjectGradingMode === 'ADVANCES' ? '#4f46e5' : 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <Layers size={14} /> Dividido en Avances
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          Cada avance tiene su % y la nota del proyecto se calcula sola.
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {newProjectGradingMode === 'ADVANCES' && (
+                    <div style={{
+                      padding: '12px',
+                      borderRadius: '12px',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          color: advancesExceed ? '#ef4444' : advancesExact ? '#10b981' : '#d97706'
+                        }}>
+                          Suma de avances: {advancesPctSum}% / {newItemPercentage}%
+                          {advancesExceed ? ' (Excede el valor del proyecto)' : advancesExact ? ' ✓ Completo' : ` (Faltan ${(newItemPercentage - advancesPctSum).toFixed(2)}%)`}
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={handleEqualSplitProjectAdvances}
+                            className="btn btn-secondary btn-sm"
+                            style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                            title="Repartir el porcentaje del proyecto equitativamente entre todos los avances"
+                          >
+                            <Scale size={12} /> Repartir % igual
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const remainingAdvPct = Math.max(0.5, Number(((Number(newItemPercentage) || 0) - advancesPctSum).toFixed(2)));
+                              setNewProjectAdvances(prev => [
+                                ...prev,
+                                {
+                                  id: `adv-${Date.now()}-${prev.length + 1}`,
+                                  number: prev.length + 1,
+                                  title: `Avance ${prev.length + 1}`,
+                                  percentage: remainingAdvPct,
+                                  totalPoints: 100
+                                }
+                              ]);
+                            }}
+                            className="btn btn-primary btn-sm"
+                            style={{ fontSize: '0.72rem', padding: '4px 9px' }}
+                          >
+                            <Plus size={12} /> Agregar Avance
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {newProjectAdvances.map((adv, aIdx) => (
+                          <div
+                            key={adv.id}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: '1fr 82px 82px auto',
+                              gap: '6px',
+                              alignItems: 'center',
+                              background: 'var(--bg-card-solid)',
+                              padding: '8px',
+                              borderRadius: '10px',
+                              border: '1px solid var(--border-subtle)'
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '2px' }}>Avance {aIdx + 1}</div>
+                              <input
+                                type="text"
+                                value={adv.title}
+                                onChange={(e) => setNewProjectAdvances(prev => prev.map(x => x.id === adv.id ? { ...x, title: e.target.value } : x))}
+                                placeholder={`Avance ${aIdx + 1}`}
+                                style={{ width: '100%', padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '0.82rem', fontWeight: 600 }}
+                              />
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#6366f1', marginBottom: '2px' }}>Valor %</div>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0.1"
+                                value={adv.percentage}
+                                onChange={(e) => setNewProjectAdvances(prev => prev.map(x => x.id === adv.id ? { ...x, percentage: parseFloat(e.target.value) || 0 } : x))}
+                                style={{ width: '100%', padding: '6px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '0.82rem', fontWeight: 800 }}
+                              />
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '2px' }}>Base Pts</div>
+                              <input
+                                type="number"
+                                step="1"
+                                min="1"
+                                value={adv.totalPoints || 100}
+                                onChange={(e) => setNewProjectAdvances(prev => prev.map(x => x.id === adv.id ? { ...x, totalPoints: parseInt(e.target.value) || 100 } : x))}
+                                style={{ width: '100%', padding: '6px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '0.82rem', fontWeight: 700 }}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={newProjectAdvances.length <= 1}
+                              onClick={() => setNewProjectAdvances(prev => prev.filter(x => x.id !== adv.id))}
+                              style={{
+                                marginTop: '14px',
+                                background: 'none',
+                                border: 'none',
+                                color: newProjectAdvances.length <= 1 ? 'var(--border-subtle)' : '#ef4444',
+                                cursor: newProjectAdvances.length <= 1 ? 'not-allowed' : 'pointer',
+                                padding: '6px'
+                              }}
+                              title="Quitar este avance"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                {showAddItemModal === 'PROYECTO' && newProjectGradingMode === 'ADVANCES'
+                  ? 'Al calificar cada avance (en puntos o %), la nota total del proyecto se irá sumando automáticamente en tiempo real.'
+                  : 'Podrás calificar digitando la nota/puntos o digitando el porcentaje directo. El sistema convertirá el valor automáticamente.'}
+              </p>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                <button type="button" onClick={() => { setShowAddItemModal(null); setEditingProjectDefId(null); }} className="btn btn-secondary">
+                  Cancelar
+                </button>
+                <button type="button" onClick={handleAddSubItem} className="btn btn-primary" disabled={showAddItemModal === 'PROYECTO' && newProjectGradingMode === 'ADVANCES' && advancesExceed}>
+                  {editingProj ? 'Guardar Cambios' : 'Guardar y Habilitar'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal para agregar estudiante individual con Hacienda / manual */}
       {showAddStudentModal && (
