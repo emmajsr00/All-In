@@ -83,6 +83,7 @@ interface ParentAlertsViewProps {
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
   initialGroupFilterId?: string;
+  scopedSubjectId?: string;
   onDataChanged?: () => void;
 }
 
@@ -179,6 +180,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   projectGrades = [],
   portfolioGrades = [],
   initialGroupFilterId,
+  scopedSubjectId,
   onDataChanged
 }) => {
   const [alerts, setAlerts] = useState<ParentAlert[]>([]);
@@ -244,10 +246,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         db.institutions.get(institutionId)
       ]);
       const scopedAlerts = allAlerts
-        .filter(a => visibleGroupIds.has(a.groupId))
+        .filter(a => {
+          if (!visibleGroupIds.has(a.groupId)) return false;
+          if (scopedSubjectId && a.subjectId !== scopedSubjectId) return false;
+          return true;
+        })
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setAlerts(scopedAlerts);
-      setConductIncidents(allConduct.filter(c => visibleGroupIds.has(c.groupId)));
+      setConductIncidents(scopedSubjectId ? [] : allConduct.filter(c => visibleGroupIds.has(c.groupId)));
       const instMail = inst?.email?.trim() || '';
       setInstitutionEmail(instMail);
       setAlertRules(mergeAlertRules(inst?.alertRules, instMail));
@@ -258,7 +264,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
 
   useEffect(() => {
     loadData();
-  }, [institutionId, groups.length]);
+  }, [institutionId, groups.length, scopedSubjectId]);
 
   useEffect(() => {
     if (printingAlert && printNoticeRef.current) {
@@ -684,14 +690,15 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       setFormSourceSuggested(null);
       const defaultGrp = groups[0];
       const defaultSt = visibleStudents.find(s => s.groupId === defaultGrp?.id) || visibleStudents[0];
+      const defaultSub = scopedSubjectId ? subjects.find(s => s.id === scopedSubjectId) : undefined;
       setFormGroupId(defaultGrp?.id || '');
       setFormStudentId(defaultSt?.id || '');
-      setFormSubjectId('');
+      setFormSubjectId(scopedSubjectId || '');
       setFormCategory('GENERAL');
       setFormPriority('MEDIUM');
       setFormSenderName(currentUser.name);
       setFormSenderEmail(currentUser.email || '');
-      const tpl = buildTemplateMessage('GENERAL', defaultSt, defaultGrp, undefined, currentUser.name, currentUser.email || '');
+      const tpl = buildTemplateMessage('GENERAL', defaultSt, defaultGrp, defaultSub, currentUser.name, currentUser.email || '');
       setFormTitle(tpl.title);
       setFormMessage(tpl.message);
     }
@@ -1059,10 +1066,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
           </div>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 900 }}>
-              Alertas y Comunicados a Padres / Encargados
+              {scopedSubjectId && groups[0] && subjects[0]
+                ? `Alertas — Secc. ${groups[0].sectionCode} • ${subjects[0].name}`
+                : 'Alertas y Comunicados a Padres / Encargados'}
             </h2>
             <p style={{ margin: '3px 0 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Crea alertas manuales cuando gustes y activa solo las reglas automáticas que necesites (ausencias, cotidiano 0/1, tareas sin entregar, exámenes bajos).
+              {scopedSubjectId && groups[0] && subjects[0]
+                ? `Mostrando exclusivamente las alertas de la Sección ${groups[0].sectionCode} en ${subjects[0].name}.`
+                : 'Crea alertas manuales cuando gustes y activa solo las reglas automáticas que necesites (ausencias, cotidiano 0/1, tareas sin entregar, exámenes bajos).'}
             </p>
           </div>
         </div>

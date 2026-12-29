@@ -58,7 +58,8 @@ import type {
   ProjectAdvanceGradeEntry,
   RecoveryExamGrade,
   AcademicPeriodConfig,
-  UserRole
+  UserRole,
+  User
 } from '../types';
 import {
   computeMEPStudentGrades,
@@ -89,11 +90,15 @@ import { SeaReportModal } from './SeaReportModal';
 import { BatchBulletinsModal } from './BatchBulletinsModal';
 import { ConductIncidentsModal } from './ConductIncidentsModal';
 import { ConfirmModal } from './ConfirmModal';
+import { ParentAlertsView } from './ParentAlertsView';
 
 
 
 interface GroupWorkspaceViewProps {
   institutionName: string;
+  institutionLogoUrl?: string;
+  currentUser?: User;
+  teachers?: User[];
   userRole?: UserRole;
   assignment: TeacherAssignment;
   group: Group;
@@ -118,6 +123,7 @@ interface GroupWorkspaceViewProps {
     classroom?: string;
   } | null;
   suggestedLessonsCount?: number;
+  assignmentPendingAlertsCount?: number;
   groupPendingAlertsCount?: number;
   onOpenGroupAlerts?: () => void;
   onSwitchToAssignment?: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
@@ -136,12 +142,16 @@ type TabType =
   | 'PROYECTOS'
   | 'PORTAFOLIO'
   | 'INDICADORES'
-  | 'INDIVIDUAL';
+  | 'INDIVIDUAL'
+  | 'ALERTAS';
 
 type DossierViewMode = 'ALL' | 'ASISTENCIA' | 'COTIDIANO' | 'TAREAS' | 'EVALUACIONES' | 'PROYECTOS';
 
 export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   institutionName,
+  institutionLogoUrl,
+  currentUser,
+  teachers = [],
   userRole,
   assignment,
   group,
@@ -158,6 +168,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   portfolioGrades,
   liveScheduledClass,
   suggestedLessonsCount,
+  assignmentPendingAlertsCount = 0,
   groupPendingAlertsCount = 0,
   onOpenGroupAlerts,
   onSwitchToAssignment,
@@ -170,7 +181,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     const saved = localStorage.getItem('allin_nav_workspace_tab') as TabType | null;
     const validTabs: TabType[] = [
       'REGISTRO_GENERAL', 'ESTUDIANTES', 'ASISTENCIA', 'COTIDIANO',
-      'TAREAS', 'EVALUACIONES', 'PROYECTOS', 'PORTAFOLIO', 'INDICADORES', 'INDIVIDUAL'
+      'TAREAS', 'EVALUACIONES', 'PROYECTOS', 'PORTAFOLIO', 'INDICADORES', 'INDIVIDUAL', 'ALERTAS'
     ];
     return saved && validTabs.includes(saved) ? saved : 'REGISTRO_GENERAL';
   });
@@ -1454,20 +1465,20 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               isDemoAlertCase && (sIdx === 0 || sIdx === 1)
                 ? 'UNEXCUSED_ABSENCE'
                 : isStruggling && sIdx === 1
-                ? 'UNEXCUSED_ABSENCE'
-                : roll < 0.06
-                ? 'UNEXCUSED_ABSENCE'
-                : roll < 0.12
-                ? 'TARDY'
-                : 'PRESENT';
+                  ? 'UNEXCUSED_ABSENCE'
+                  : roll < 0.06
+                    ? 'UNEXCUSED_ABSENCE'
+                    : roll < 0.12
+                      ? 'TARDY'
+                      : 'PRESENT';
             const cot: 0 | 1 | 2 | 3 =
               att === 'UNEXCUSED_ABSENCE'
                 ? 0
                 : isDemoAlertCase
-                ? 1
-                : isStruggling
-                ? (Math.random() < 0.55 ? 1 : 2)
-                : (Math.random() < 0.28 ? 2 : 3);
+                  ? 1
+                  : isStruggling
+                    ? (Math.random() < 0.55 ? 1 : 2)
+                    : (Math.random() < 0.28 ? 2 : 3);
 
             newDetails.push({
               id: `dtl-${sess.id}-${st.id}`,
@@ -1680,7 +1691,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const selectedStudentComputed = calculatedStudents.find(c => c.studentId === selectedStudentId);
 
   // Menú lateral ordenado según tus requerimientos
-  const navMenuItems: { id: TabType; label: string; icon: React.ReactNode; badge?: string }[] = [
+  const navMenuItems: { id: TabType; label: string; icon: React.ReactNode; badge?: string; badgeTone?: 'danger' | 'neutral' }[] = [
     {
       id: 'REGISTRO_GENERAL',
       label: selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'Consolidado Anual' : 'Registro General',
@@ -1695,7 +1706,14 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     { id: 'PROYECTOS', label: 'Proyectos', icon: <FolderGit2 size={16} />, badge: `${proyectosMaxWeight}%` },
     ...(isPortafolioEnabled ? [{ id: 'PORTAFOLIO' as TabType, label: 'Portafolio', icon: <FolderArchive size={16} />, badge: `${config.rubrics.find(r => r.key === 'portafolio')?.percentage}%` }] : []),
     { id: 'INDICADORES', label: 'Indicadores / Planeamiento', icon: <BookOpen size={16} color="#8b5cf6" />, badge: `${indicators.length}` },
-    { id: 'INDIVIDUAL', label: 'Expediente Individual', icon: <UserCheck size={16} color="#06b6d4" /> }
+    { id: 'INDIVIDUAL', label: 'Expediente Individual', icon: <UserCheck size={16} color="#06b6d4" /> },
+    {
+      id: 'ALERTAS',
+      label: 'Alertas',
+      icon: <BellRing size={16} color={assignmentPendingAlertsCount > 0 ? '#ef4444' : '#f59e0b'} />,
+      badge: assignmentPendingAlertsCount > 0 ? `${assignmentPendingAlertsCount > 99 ? '99+' : assignmentPendingAlertsCount}` : '0',
+      badgeTone: assignmentPendingAlertsCount > 0 ? 'danger' : 'neutral'
+    }
   ];
 
   return (
@@ -1915,45 +1933,51 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {onOpenGroupAlerts && (
-            <button
-              onClick={onOpenGroupAlerts}
-              className="btn btn-secondary btn-sm"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                borderColor: groupPendingAlertsCount > 0 ? 'rgba(239, 68, 68, 0.5)' : undefined,
-                background: groupPendingAlertsCount > 0 ? 'rgba(239, 68, 68, 0.1)' : undefined,
-                color: groupPendingAlertsCount > 0 ? '#ef4444' : undefined,
-                fontWeight: groupPendingAlertsCount > 0 ? 800 : 700
-              }}
-              title={`Abrir Alertas a Padres filtradas para la Sección ${group.sectionCode}`}
-            >
-              <BellRing size={14} color={groupPendingAlertsCount > 0 ? '#ef4444' : '#f59e0b'} />
-              Alertas Secc. {group.sectionCode}
-              {groupPendingAlertsCount > 0 && (
-                <span
-                  style={{
-                    minWidth: '18px',
-                    height: '18px',
-                    padding: '0 5px',
-                    borderRadius: '999px',
-                    background: '#ef4444',
-                    color: '#ffffff',
-                    fontSize: '0.68rem',
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    lineHeight: 1
-                  }}
-                >
-                  {groupPendingAlertsCount > 99 ? '99+' : groupPendingAlertsCount}
-                </span>
-              )}
-            </button>
-          )}
+          <button
+            onClick={() => setActiveTab('ALERTAS')}
+            className="btn btn-secondary btn-sm"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              borderColor: assignmentPendingAlertsCount > 0 ? 'rgba(239, 68, 68, 0.5)' : undefined,
+              background: activeTab === 'ALERTAS'
+                ? 'var(--primary-gradient)'
+                : assignmentPendingAlertsCount > 0
+                  ? 'rgba(239, 68, 68, 0.1)'
+                  : undefined,
+              color: activeTab === 'ALERTAS'
+                ? '#ffffff'
+                : assignmentPendingAlertsCount > 0
+                  ? '#ef4444'
+                  : undefined,
+              fontWeight: assignmentPendingAlertsCount > 0 ? 800 : 700
+            }}
+            title={`Ver alertas de la Sección ${group.sectionCode} en ${subject.name}`}
+          >
+            <BellRing size={14} color={activeTab === 'ALERTAS' ? '#ffffff' : assignmentPendingAlertsCount > 0 ? '#ef4444' : '#f59e0b'} />
+            Alertas Clase
+            {assignmentPendingAlertsCount > 0 && (
+              <span
+                style={{
+                  minWidth: '18px',
+                  height: '18px',
+                  padding: '0 5px',
+                  borderRadius: '999px',
+                  background: activeTab === 'ALERTAS' ? '#ffffff' : '#ef4444',
+                  color: activeTab === 'ALERTAS' ? '#dc2626' : '#ffffff',
+                  fontSize: '0.68rem',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  lineHeight: 1
+                }}
+              >
+                {assignmentPendingAlertsCount > 99 ? '99+' : assignmentPendingAlertsCount}
+              </span>
+            )}
+          </button>
           <button onClick={onOpenRubricsConfig} className="btn btn-secondary btn-sm" title="Personalizar porcentajes y rubros evaluativos">
             <SlidersHorizontal size={14} color="#6366f1" />
             Configurar Rubros
@@ -2052,10 +2076,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   <span style={{
                     fontSize: '0.72rem',
                     padding: '2px 6px',
-                    borderRadius: '6px',
-                    background: activeTab === item.id ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-surface)',
-                    color: activeTab === item.id ? 'white' : 'var(--text-muted)',
-                    fontWeight: 700,
+                    borderRadius: item.badgeTone === 'danger' ? '999px' : '6px',
+                    minWidth: item.badgeTone === 'danger' ? '20px' : undefined,
+                    textAlign: 'center',
+                    background: item.badgeTone === 'danger'
+                      ? (activeTab === item.id ? '#ffffff' : '#ef4444')
+                      : (activeTab === item.id ? 'rgba(255, 255, 255, 0.25)' : 'var(--bg-surface)'),
+                    color: item.badgeTone === 'danger'
+                      ? (activeTab === item.id ? '#dc2626' : '#ffffff')
+                      : (activeTab === item.id ? 'white' : 'var(--text-muted)'),
+                    fontWeight: item.badgeTone === 'danger' ? 800 : 700,
                     marginLeft: '6px'
                   }}>
                     {item.badge}
@@ -3266,583 +3296,583 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                     textAlign: 'left',
                     fontSize: '0.82rem'
                   }}>
-                  <colgroup>
-                    <col style={{ width: '40px' }} />
-                    <col style={{ width: '210px' }} />
-                    <col style={{ width: '95px' }} />
-                    <col style={{ width: '75px' }} />
-                    <col style={{ width: '45px' }} />
-                    <col style={{ width: '45px' }} />
-                    <col style={{ width: '45px' }} />
-                    <col style={{ width: '45px' }} />
-                    {attendanceSessionsToDisplay.map(sess => (
-                      <col key={sess.id} style={{ width: '170px' }} />
-                    ))}
-                    {attendanceSessionsToDisplay.length === 0 && (
-                      <col style={{ width: '320px' }} />
-                    )}
-                  </colgroup>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 40 }}>
-                    <tr>
-                      <th style={{
-                        position: 'sticky',
-                        left: 0,
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '12px 6px',
-                        width: '40px',
-                        minWidth: '40px',
-                        maxWidth: '40px',
-                        textAlign: 'center',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        borderRight: '1px solid var(--border-subtle)'
-                      }}>#</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '40px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '12px 10px',
-                        width: '210px',
-                        minWidth: '210px',
-                        maxWidth: '210px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)'
-                      }}>Estudiante</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '250px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '12px 6px',
-                        width: '95px',
-                        minWidth: '95px',
-                        maxWidth: '95px',
-                        boxSizing: 'border-box',
-                        fontFamily: 'var(--font-mono)',
-                        borderBottom: '2px solid var(--border-subtle)'
-                      }}>Cédula</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '345px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '8px 4px',
-                        textAlign: 'center',
-                        fontWeight: 800,
-                        color: '#4f46e5',
-                        width: '75px',
-                        minWidth: '75px',
-                        maxWidth: '75px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)'
-                      }}>
-                        <div>% ASIS</div>
-                        <div style={{ fontSize: '0.68rem' }}>{config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5}%</div>
-                      </th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '420px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '8px 2px',
-                        textAlign: 'center',
-                        width: '45px',
-                        minWidth: '45px',
-                        maxWidth: '45px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        color: '#dc2626',
-                        fontWeight: 800
-                      }}>AI</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '465px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '8px 2px',
-                        textAlign: 'center',
-                        width: '45px',
-                        minWidth: '45px',
-                        maxWidth: '45px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        color: '#d97706',
-                        fontWeight: 800
-                      }}>ESC</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '510px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '8px 2px',
-                        textAlign: 'center',
-                        width: '45px',
-                        minWidth: '45px',
-                        maxWidth: '45px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        color: '#4f46e5',
-                        fontWeight: 800
-                      }}>T</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '555px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '8px 2px',
-                        textAlign: 'center',
-                        width: '45px',
-                        minWidth: '45px',
-                        maxWidth: '45px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        borderRight: '2px solid #6366f1',
-                        boxShadow: '4px 0 10px rgba(0,0,0,0.18)',
-                        color: '#16a34a',
-                        fontWeight: 800
-                      }}>AJ</th>
-
+                    <colgroup>
+                      <col style={{ width: '40px' }} />
+                      <col style={{ width: '210px' }} />
+                      <col style={{ width: '95px' }} />
+                      <col style={{ width: '75px' }} />
+                      <col style={{ width: '45px' }} />
+                      <col style={{ width: '45px' }} />
+                      <col style={{ width: '45px' }} />
+                      <col style={{ width: '45px' }} />
                       {attendanceSessionsToDisplay.map(sess => (
-                        <th key={sess.id} style={{
-                          padding: '8px 10px',
-                          textAlign: 'center',
-                          borderLeft: '1px solid var(--border-subtle)',
-                          borderBottom: '2px solid var(--border-subtle)',
-                          background: 'var(--bg-surface)',
-                          backgroundColor: 'var(--bg-surface)',
-                          width: '170px',
-                          minWidth: '170px',
-                          maxWidth: '170px',
-                          boxSizing: 'border-box',
-                          zIndex: 10
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <span style={{ fontWeight: 800, color: '#4f46e5', fontSize: '0.88rem' }}>{formatDateDMY(sess.date)}</span>
-                            {attendancePeriodFilter === 'ANUAL' && (
-                              <span style={{
-                                fontSize: '0.62rem',
-                                fontWeight: 800,
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                background: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'rgba(79, 70, 229, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                                color: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? '#4f46e5' : '#059669'
-                              }}>
-                                {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '6px' }}>{sess.lessonsCount} Lecciones</div>
-
-                          {/* Botones de acción masiva: Marcar a todos en esta lección */}
-                          <div style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '3px',
-                            background: 'var(--bg-card)',
-                            padding: '3px 4px',
-                            borderRadius: '6px',
-                            border: '1px solid var(--border-subtle)'
-                          }}>
-                            <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
-                              Todos:
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllAttendance(sess.id, 'PRESENT')}
-                              style={{
-                                background: 'var(--badge-present-bg)',
-                                color: 'var(--badge-present-text)',
-                                border: '1px solid #16a34a',
-                                borderRadius: '4px',
-                                padding: '2px 5px',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                cursor: 'pointer'
-                              }}
-                              title="Marcar a TODOS los estudiantes como Presentes"
-                            >
-                              P
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllAttendance(sess.id, 'UNEXCUSED_ABSENCE')}
-                              style={{
-                                background: 'var(--badge-absent-bg)',
-                                color: 'var(--badge-absent-text)',
-                                border: '1px solid #dc2626',
-                                borderRadius: '4px',
-                                padding: '2px 4px',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                cursor: 'pointer'
-                              }}
-                              title="Marcar a TODOS como Ausencia Injustificada"
-                            >
-                              AI
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllAttendance(sess.id, 'TARDY')}
-                              style={{
-                                background: 'var(--badge-tardy-bg)',
-                                color: 'var(--badge-tardy-text)',
-                                border: '1px solid #4f46e5',
-                                borderRadius: '4px',
-                                padding: '2px 4px',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                cursor: 'pointer'
-                              }}
-                              title="Marcar a TODOS como Tardía"
-                            >
-                              T
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllAttendance(sess.id, 'LESSON_ESCAPE')}
-                              style={{
-                                background: 'rgba(245, 158, 11, 0.15)',
-                                color: '#d97706',
-                                border: '1px solid #d97706',
-                                borderRadius: '4px',
-                                padding: '2px 4px',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                cursor: 'pointer'
-                              }}
-                              title="Marcar a TODOS como Escape de Lección"
-                            >
-                              ESC
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSetAllAttendance(sess.id, 'EXCUSED_ABSENCE')}
-                              style={{
-                                background: 'var(--badge-excused-bg)',
-                                color: 'var(--badge-excused-text)',
-                                border: '1px solid #10b981',
-                                borderRadius: '4px',
-                                padding: '2px 4px',
-                                fontSize: '0.65rem',
-                                fontWeight: 800,
-                                cursor: 'pointer'
-                              }}
-                              title="Marcar a TODOS como Ausencia Justificada"
-                            >
-                              AJ
-                            </button>
-                          </div>
-                        </th>
+                        <col key={sess.id} style={{ width: '170px' }} />
                       ))}
-
                       {attendanceSessionsToDisplay.length === 0 && (
-                        <th style={{
-                          padding: '24px 16px',
-                          textAlign: 'center',
-                          color: 'var(--text-muted)',
-                          fontStyle: 'italic',
-                          width: '320px',
-                          borderBottom: '2px solid var(--border-subtle)',
-                          background: 'var(--bg-surface)'
-                        }}>
-                          No hay fechas registradas para {attendancePeriodFilter === 'ANUAL' ? 'el año' : attendancePeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
-                        </th>
+                        <col style={{ width: '320px' }} />
                       )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredList.map((item, idx) => {
-                      const metrics = getAttendanceMetrics(item.studentId);
-                      return (
-                        <tr
-                          key={item.studentId}
-                          className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                          onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                          onClick={() => setActiveGradingStudentId(item.studentId)}
-                        >
-                          <td style={{
-                            position: 'sticky',
-                            left: 0,
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 6px',
-                            width: '40px',
-                            minWidth: '40px',
-                            maxWidth: '40px',
-                            textAlign: 'center',
-                            boxSizing: 'border-box',
-                            color: 'var(--text-muted)',
-                            borderBottom: '1px solid var(--border-subtle)',
-                            borderRight: '1px solid var(--border-subtle)'
-                          }}>{idx + 1}</td>
+                    </colgroup>
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 40 }}>
+                      <tr>
+                        <th style={{
+                          position: 'sticky',
+                          left: 0,
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '12px 6px',
+                          width: '40px',
+                          minWidth: '40px',
+                          maxWidth: '40px',
+                          textAlign: 'center',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          borderRight: '1px solid var(--border-subtle)'
+                        }}>#</th>
 
-                          <td style={{
-                            position: 'sticky',
-                            left: '40px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
+                        <th style={{
+                          position: 'sticky',
+                          left: '40px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '12px 10px',
+                          width: '210px',
+                          minWidth: '210px',
+                          maxWidth: '210px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)'
+                        }}>Estudiante</th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '250px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '12px 6px',
+                          width: '95px',
+                          minWidth: '95px',
+                          maxWidth: '95px',
+                          boxSizing: 'border-box',
+                          fontFamily: 'var(--font-mono)',
+                          borderBottom: '2px solid var(--border-subtle)'
+                        }}>Cédula</th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '345px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 4px',
+                          textAlign: 'center',
+                          fontWeight: 800,
+                          color: '#4f46e5',
+                          width: '75px',
+                          minWidth: '75px',
+                          maxWidth: '75px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)'
+                        }}>
+                          <div>% ASIS</div>
+                          <div style={{ fontSize: '0.68rem' }}>{config.rubrics.find(r => r.key === 'asistencia')?.percentage || 5}%</div>
+                        </th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '420px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 2px',
+                          textAlign: 'center',
+                          width: '45px',
+                          minWidth: '45px',
+                          maxWidth: '45px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          color: '#dc2626',
+                          fontWeight: 800
+                        }}>AI</th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '465px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 2px',
+                          textAlign: 'center',
+                          width: '45px',
+                          minWidth: '45px',
+                          maxWidth: '45px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          color: '#d97706',
+                          fontWeight: 800
+                        }}>ESC</th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '510px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 2px',
+                          textAlign: 'center',
+                          width: '45px',
+                          minWidth: '45px',
+                          maxWidth: '45px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          color: '#4f46e5',
+                          fontWeight: 800
+                        }}>T</th>
+
+                        <th style={{
+                          position: 'sticky',
+                          left: '555px',
+                          zIndex: 45,
+                          background: 'var(--bg-card-solid)',
+                          backgroundColor: 'var(--bg-card-solid)',
+                          padding: '8px 2px',
+                          textAlign: 'center',
+                          width: '45px',
+                          minWidth: '45px',
+                          maxWidth: '45px',
+                          boxSizing: 'border-box',
+                          borderBottom: '2px solid var(--border-subtle)',
+                          borderRight: '2px solid #6366f1',
+                          boxShadow: '4px 0 10px rgba(0,0,0,0.18)',
+                          color: '#16a34a',
+                          fontWeight: 800
+                        }}>AJ</th>
+
+                        {attendanceSessionsToDisplay.map(sess => (
+                          <th key={sess.id} style={{
                             padding: '8px 10px',
-                            width: '210px',
-                            minWidth: '210px',
-                            maxWidth: '210px',
+                            textAlign: 'center',
+                            borderLeft: '1px solid var(--border-subtle)',
+                            borderBottom: '2px solid var(--border-subtle)',
+                            background: 'var(--bg-surface)',
+                            backgroundColor: 'var(--bg-surface)',
+                            width: '170px',
+                            minWidth: '170px',
+                            maxWidth: '170px',
                             boxSizing: 'border-box',
-                            fontWeight: 700,
-                            borderBottom: '1px solid var(--border-subtle)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis'
-                          }} title={`${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`}>
-                            {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
-                          </td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '250px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 6px',
-                            width: '95px',
-                            minWidth: '95px',
-                            maxWidth: '95px',
-                            boxSizing: 'border-box',
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: '0.78rem',
-                            color: 'var(--text-muted)',
-                            borderBottom: '1px solid var(--border-subtle)'
+                            zIndex: 10
                           }}>
-                            {item.student.idNumber}
-                          </td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '345px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 4px',
-                            width: '75px',
-                            minWidth: '75px',
-                            maxWidth: '75px',
-                            boxSizing: 'border-box',
-                            textAlign: 'center',
-                            fontWeight: 800,
-                            fontFamily: 'var(--font-mono)',
-                            color: '#4f46e5',
-                            borderBottom: '1px solid var(--border-subtle)'
-                          }}>
-                            {metrics.finalAsisPercent}%
-                          </td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '420px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 2px',
-                            width: '45px',
-                            minWidth: '45px',
-                            maxWidth: '45px',
-                            boxSizing: 'border-box',
-                            textAlign: 'center',
-                            color: '#dc2626',
-                            fontWeight: 700,
-                            borderBottom: '1px solid var(--border-subtle)'
-                          }}>{metrics.unexcused}</td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '465px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 2px',
-                            width: '45px',
-                            minWidth: '45px',
-                            maxWidth: '45px',
-                            boxSizing: 'border-box',
-                            textAlign: 'center',
-                            color: '#d97706',
-                            fontWeight: 700,
-                            borderBottom: '1px solid var(--border-subtle)'
-                          }}>{metrics.escapes}</td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '510px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 2px',
-                            width: '45px',
-                            minWidth: '45px',
-                            maxWidth: '45px',
-                            boxSizing: 'border-box',
-                            textAlign: 'center',
-                            color: '#4f46e5',
-                            fontWeight: 700,
-                            borderBottom: '1px solid var(--border-subtle)'
-                          }}>{metrics.tardies}</td>
-
-                          <td style={{
-                            position: 'sticky',
-                            left: '555px',
-                            zIndex: 25,
-                            background: 'var(--bg-card-solid)',
-                            backgroundColor: 'var(--bg-card-solid)',
-                            padding: '8px 2px',
-                            width: '45px',
-                            minWidth: '45px',
-                            maxWidth: '45px',
-                            boxSizing: 'border-box',
-                            textAlign: 'center',
-                            color: '#16a34a',
-                            fontWeight: 700,
-                            borderBottom: '1px solid var(--border-subtle)',
-                            borderRight: '2px solid #6366f1',
-                            boxShadow: '4px 0 10px rgba(0,0,0,0.18)'
-                          }}>{metrics.excused}</td>
-
-                          {attendanceSessionsToDisplay.map(sess => {
-                            const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
-                              attendance: 'PRESENT',
-                              cotidianoLevel: 3,
-                              observation: undefined as string | undefined
-                            };
-
-                            const attOptions = [
-                              { key: 'PRESENT', label: 'P', title: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
-                              { key: 'UNEXCUSED_ABSENCE', label: 'AI', title: 'Ausencia Injustificada', bg: 'var(--badge-absent-bg)', text: 'var(--badge-absent-text)', border: '#dc2626' },
-                              { key: 'TARDY', label: 'T', title: 'Tardía', bg: 'var(--badge-tardy-bg)', text: 'var(--badge-tardy-text)', border: '#4f46e5' },
-                              { key: 'LESSON_ESCAPE', label: 'ESC', title: 'Escape de Lección', bg: 'rgba(245, 158, 11, 0.2)', text: '#d97706', border: '#d97706' },
-                              { key: 'EXCUSED_ABSENCE', label: 'AJ', title: 'Ausencia Justificada', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
-                            ];
-
-                            return (
-                              <td key={sess.id} style={{
-                                padding: '6px 8px',
-                                textAlign: 'center',
-                                borderLeft: '1px solid var(--border-subtle)',
-                                borderBottom: '1px solid var(--border-subtle)',
-                                whiteSpace: 'nowrap'
-                              }}>
-                                <div style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '3px',
-                                  background: 'var(--bg-main)',
-                                  padding: '3px 4px',
-                                  borderRadius: '8px',
-                                  border: '1px solid var(--border-subtle)'
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: 800, color: '#4f46e5', fontSize: '0.88rem' }}>{formatDateDMY(sess.date)}</span>
+                              {attendancePeriodFilter === 'ANUAL' && (
+                                <span style={{
+                                  fontSize: '0.62rem',
+                                  fontWeight: 800,
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  background: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'rgba(79, 70, 229, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                                  color: (sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? '#4f46e5' : '#059669'
                                 }}>
-                                  {attOptions.map(opt => {
-                                    const isSelected = det.attendance === opt.key;
-                                    return (
-                                      <button
-                                        key={opt.key}
-                                        type="button"
-                                        onFocus={() => setActiveGradingStudentId(item.studentId)}
-                                        onClick={() => handleUpdateSessionDetail(sess.id, item.studentId, { attendance: opt.key as any })}
-                                        style={{
-                                          background: isSelected ? opt.bg : 'transparent',
-                                          color: isSelected ? opt.text : 'var(--text-muted)',
-                                          border: isSelected ? `1.5px solid ${opt.border}` : '1px solid transparent',
-                                          borderRadius: '5px',
-                                          padding: '3px 6px',
-                                          fontSize: '0.73rem',
-                                          fontWeight: isSelected ? 900 : 600,
-                                          cursor: 'pointer',
-                                          transition: 'all 0.15s ease',
-                                          boxShadow: isSelected ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
-                                        }}
-                                        title={opt.title}
-                                      >
-                                        {opt.label}
-                                      </button>
-                                    );
-                                  })}
+                                  {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '6px' }}>{sess.lessonsCount} Lecciones</div>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => openStudentObservation(
-                                      sess,
-                                      item.studentId,
-                                      `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
-                                      det.observation
-                                    )}
-                                    style={{
-                                      position: 'relative',
-                                      background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
-                                      color: det.observation ? '#0891b2' : 'var(--text-muted)',
-                                      border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid transparent',
-                                      borderRadius: '5px',
-                                      padding: '3px 5px',
-                                      fontSize: '0.73rem',
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      transition: 'all 0.15s ease'
-                                    }}
-                                    title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar observación para este estudiante'}
-                                  >
-                                    <MessageSquare size={12} />
-                                    {det.observation && (
-                                      <span style={{
-                                        position: 'absolute',
-                                        top: '-2px',
-                                        right: '-2px',
-                                        width: '6px',
-                                        height: '6px',
-                                        borderRadius: '50%',
-                                        background: '#06b6d4',
-                                        boxShadow: '0 0 4px #06b6d4'
-                                      }} />
-                                    )}
-                                  </button>
-                                </div>
-                              </td>
-                            );
-                          })}
+                            {/* Botones de acción masiva: Marcar a todos en esta lección */}
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '3px',
+                              background: 'var(--bg-card)',
+                              padding: '3px 4px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--border-subtle)'
+                            }}>
+                              <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
+                                Todos:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllAttendance(sess.id, 'PRESENT')}
+                                style={{
+                                  background: 'var(--badge-present-bg)',
+                                  color: 'var(--badge-present-text)',
+                                  border: '1px solid #16a34a',
+                                  borderRadius: '4px',
+                                  padding: '2px 5px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Marcar a TODOS los estudiantes como Presentes"
+                              >
+                                P
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllAttendance(sess.id, 'UNEXCUSED_ABSENCE')}
+                                style={{
+                                  background: 'var(--badge-absent-bg)',
+                                  color: 'var(--badge-absent-text)',
+                                  border: '1px solid #dc2626',
+                                  borderRadius: '4px',
+                                  padding: '2px 4px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Marcar a TODOS como Ausencia Injustificada"
+                              >
+                                AI
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllAttendance(sess.id, 'TARDY')}
+                                style={{
+                                  background: 'var(--badge-tardy-bg)',
+                                  color: 'var(--badge-tardy-text)',
+                                  border: '1px solid #4f46e5',
+                                  borderRadius: '4px',
+                                  padding: '2px 4px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Marcar a TODOS como Tardía"
+                              >
+                                T
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllAttendance(sess.id, 'LESSON_ESCAPE')}
+                                style={{
+                                  background: 'rgba(245, 158, 11, 0.15)',
+                                  color: '#d97706',
+                                  border: '1px solid #d97706',
+                                  borderRadius: '4px',
+                                  padding: '2px 4px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Marcar a TODOS como Escape de Lección"
+                              >
+                                ESC
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllAttendance(sess.id, 'EXCUSED_ABSENCE')}
+                                style={{
+                                  background: 'var(--badge-excused-bg)',
+                                  color: 'var(--badge-excused-text)',
+                                  border: '1px solid #10b981',
+                                  borderRadius: '4px',
+                                  padding: '2px 4px',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                                title="Marcar a TODOS como Ausencia Justificada"
+                              >
+                                AJ
+                              </button>
+                            </div>
+                          </th>
+                        ))}
 
-                          {attendanceSessionsToDisplay.length === 0 && (
+                        {attendanceSessionsToDisplay.length === 0 && (
+                          <th style={{
+                            padding: '24px 16px',
+                            textAlign: 'center',
+                            color: 'var(--text-muted)',
+                            fontStyle: 'italic',
+                            width: '320px',
+                            borderBottom: '2px solid var(--border-subtle)',
+                            background: 'var(--bg-surface)'
+                          }}>
+                            No hay fechas registradas para {attendancePeriodFilter === 'ANUAL' ? 'el año' : attendancePeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
+                          </th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredList.map((item, idx) => {
+                        const metrics = getAttendanceMetrics(item.studentId);
+                        return (
+                          <tr
+                            key={item.studentId}
+                            className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                            onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                            onClick={() => setActiveGradingStudentId(item.studentId)}
+                          >
                             <td style={{
-                              padding: '12px 16px',
+                              position: 'sticky',
+                              left: 0,
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 6px',
+                              width: '40px',
+                              minWidth: '40px',
+                              maxWidth: '40px',
                               textAlign: 'center',
+                              boxSizing: 'border-box',
                               color: 'var(--text-muted)',
-                              fontStyle: 'italic',
+                              borderBottom: '1px solid var(--border-subtle)',
+                              borderRight: '1px solid var(--border-subtle)'
+                            }}>{idx + 1}</td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '40px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 10px',
+                              width: '210px',
+                              minWidth: '210px',
+                              maxWidth: '210px',
+                              boxSizing: 'border-box',
+                              fontWeight: 700,
+                              borderBottom: '1px solid var(--border-subtle)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }} title={`${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`}>
+                              {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
+                            </td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '250px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 6px',
+                              width: '95px',
+                              minWidth: '95px',
+                              maxWidth: '95px',
+                              boxSizing: 'border-box',
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: '0.78rem',
+                              color: 'var(--text-muted)',
                               borderBottom: '1px solid var(--border-subtle)'
                             }}>
-                              —
+                              {item.student.idNumber}
                             </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '345px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 4px',
+                              width: '75px',
+                              minWidth: '75px',
+                              maxWidth: '75px',
+                              boxSizing: 'border-box',
+                              textAlign: 'center',
+                              fontWeight: 800,
+                              fontFamily: 'var(--font-mono)',
+                              color: '#4f46e5',
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>
+                              {metrics.finalAsisPercent}%
+                            </td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '420px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 2px',
+                              width: '45px',
+                              minWidth: '45px',
+                              maxWidth: '45px',
+                              boxSizing: 'border-box',
+                              textAlign: 'center',
+                              color: '#dc2626',
+                              fontWeight: 700,
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>{metrics.unexcused}</td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '465px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 2px',
+                              width: '45px',
+                              minWidth: '45px',
+                              maxWidth: '45px',
+                              boxSizing: 'border-box',
+                              textAlign: 'center',
+                              color: '#d97706',
+                              fontWeight: 700,
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>{metrics.escapes}</td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '510px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 2px',
+                              width: '45px',
+                              minWidth: '45px',
+                              maxWidth: '45px',
+                              boxSizing: 'border-box',
+                              textAlign: 'center',
+                              color: '#4f46e5',
+                              fontWeight: 700,
+                              borderBottom: '1px solid var(--border-subtle)'
+                            }}>{metrics.tardies}</td>
+
+                            <td style={{
+                              position: 'sticky',
+                              left: '555px',
+                              zIndex: 25,
+                              background: 'var(--bg-card-solid)',
+                              backgroundColor: 'var(--bg-card-solid)',
+                              padding: '8px 2px',
+                              width: '45px',
+                              minWidth: '45px',
+                              maxWidth: '45px',
+                              boxSizing: 'border-box',
+                              textAlign: 'center',
+                              color: '#16a34a',
+                              fontWeight: 700,
+                              borderBottom: '1px solid var(--border-subtle)',
+                              borderRight: '2px solid #6366f1',
+                              boxShadow: '4px 0 10px rgba(0,0,0,0.18)'
+                            }}>{metrics.excused}</td>
+
+                            {attendanceSessionsToDisplay.map(sess => {
+                              const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
+                                attendance: 'PRESENT',
+                                cotidianoLevel: 3,
+                                observation: undefined as string | undefined
+                              };
+
+                              const attOptions = [
+                                { key: 'PRESENT', label: 'P', title: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
+                                { key: 'UNEXCUSED_ABSENCE', label: 'AI', title: 'Ausencia Injustificada', bg: 'var(--badge-absent-bg)', text: 'var(--badge-absent-text)', border: '#dc2626' },
+                                { key: 'TARDY', label: 'T', title: 'Tardía', bg: 'var(--badge-tardy-bg)', text: 'var(--badge-tardy-text)', border: '#4f46e5' },
+                                { key: 'LESSON_ESCAPE', label: 'ESC', title: 'Escape de Lección', bg: 'rgba(245, 158, 11, 0.2)', text: '#d97706', border: '#d97706' },
+                                { key: 'EXCUSED_ABSENCE', label: 'AJ', title: 'Ausencia Justificada', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
+                              ];
+
+                              return (
+                                <td key={sess.id} style={{
+                                  padding: '6px 8px',
+                                  textAlign: 'center',
+                                  borderLeft: '1px solid var(--border-subtle)',
+                                  borderBottom: '1px solid var(--border-subtle)',
+                                  whiteSpace: 'nowrap'
+                                }}>
+                                  <div style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '3px',
+                                    background: 'var(--bg-main)',
+                                    padding: '3px 4px',
+                                    borderRadius: '8px',
+                                    border: '1px solid var(--border-subtle)'
+                                  }}>
+                                    {attOptions.map(opt => {
+                                      const isSelected = det.attendance === opt.key;
+                                      return (
+                                        <button
+                                          key={opt.key}
+                                          type="button"
+                                          onFocus={() => setActiveGradingStudentId(item.studentId)}
+                                          onClick={() => handleUpdateSessionDetail(sess.id, item.studentId, { attendance: opt.key as any })}
+                                          style={{
+                                            background: isSelected ? opt.bg : 'transparent',
+                                            color: isSelected ? opt.text : 'var(--text-muted)',
+                                            border: isSelected ? `1.5px solid ${opt.border}` : '1px solid transparent',
+                                            borderRadius: '5px',
+                                            padding: '3px 6px',
+                                            fontSize: '0.73rem',
+                                            fontWeight: isSelected ? 900 : 600,
+                                            cursor: 'pointer',
+                                            transition: 'all 0.15s ease',
+                                            boxShadow: isSelected ? '0 1px 4px rgba(0,0,0,0.1)' : 'none'
+                                          }}
+                                          title={opt.title}
+                                        >
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => openStudentObservation(
+                                        sess,
+                                        item.studentId,
+                                        `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                        det.observation
+                                      )}
+                                      style={{
+                                        position: 'relative',
+                                        background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                                        color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                        border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid transparent',
+                                        borderRadius: '5px',
+                                        padding: '3px 5px',
+                                        fontSize: '0.73rem',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                      title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar observación para este estudiante'}
+                                    >
+                                      <MessageSquare size={12} />
+                                      {det.observation && (
+                                        <span style={{
+                                          position: 'absolute',
+                                          top: '-2px',
+                                          right: '-2px',
+                                          width: '6px',
+                                          height: '6px',
+                                          borderRadius: '50%',
+                                          background: '#06b6d4',
+                                          boxShadow: '0 0 4px #06b6d4'
+                                        }} />
+                                      )}
+                                    </button>
+                                  </div>
+                                </td>
+                              );
+                            })}
+
+                            {attendanceSessionsToDisplay.length === 0 && (
+                              <td style={{
+                                padding: '12px 16px',
+                                textAlign: 'center',
+                                color: 'var(--text-muted)',
+                                fontStyle: 'italic',
+                                borderBottom: '1px solid var(--border-subtle)'
+                              }}>
+                                —
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
@@ -4180,263 +4210,263 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               ) : (
                 <div style={{ overflowX: 'auto', maxHeight: '72vh', WebkitOverflowScrolling: 'touch' }}>
                   <table className="mobile-unstick-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-                  <thead style={{ position: 'sticky', top: 0, zIndex: 40, borderBottom: '2px solid var(--border-subtle)' }}>
-                    <tr>
-                      <th style={{
-                        position: 'sticky',
-                        left: 0,
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '12px 6px',
-                        width: '40px',
-                        minWidth: '40px',
-                        maxWidth: '40px',
-                        textAlign: 'center',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        borderRight: '1px solid var(--border-subtle)'
-                      }}>#</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '40px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '12px 10px',
-                        width: '210px',
-                        minWidth: '210px',
-                        maxWidth: '210px',
-                        boxSizing: 'border-box',
-                        borderBottom: '2px solid var(--border-subtle)'
-                      }}>Estudiante</th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '250px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '10px 8px',
-                        width: '110px',
-                        minWidth: '110px',
-                        maxWidth: '110px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        fontWeight: 800,
-                        color: '#06b6d4',
-                        borderBottom: '2px solid var(--border-subtle)'
-                      }}>
-                        % COTIDIANO ({cotWeightValue}%)
-                      </th>
-
-                      <th style={{
-                        position: 'sticky',
-                        left: '360px',
-                        zIndex: 45,
-                        background: 'var(--bg-card-solid)',
-                        backgroundColor: 'var(--bg-card-solid)',
-                        padding: '10px 8px',
-                        width: '105px',
-                        minWidth: '105px',
-                        maxWidth: '105px',
-                        boxSizing: 'border-box',
-                        textAlign: 'center',
-                        borderBottom: '2px solid var(--border-subtle)',
-                        borderRight: '2px solid var(--border-subtle)',
-                        boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
-                      }}>Ptos Obtenidos</th>
-
-                      {cotidianoSessionsToDisplay.map(sess => (
-                        <th key={sess.id} style={{
-                          padding: '8px 12px',
-                          textAlign: 'center',
-                          borderLeft: '1px solid var(--border-subtle)',
-                          minWidth: '140px',
-                          background: 'var(--bg-card)',
-                          borderBottom: '2px solid var(--border-subtle)'
-                        }}>
-                          <div style={{ fontWeight: 800, color: '#4f46e5' }}>{formatDateDMY(sess.date)}</div>
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{sess.lessonsCount} Lecciones</div>
-                        </th>
-                      ))}
-
-                      {cotidianoSessionsToDisplay.length === 0 && (
-                        <th style={{ padding: '16px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', borderBottom: '2px solid var(--border-subtle)' }}>
-                          No hay clases registradas en {cotidianoPeriodFilter === 'ANUAL' ? 'el año' : cotidianoPeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
-                        </th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cotidianoStudentsList.map((item, idx) => (
-                      <tr
-                        key={item.studentId}
-                        className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
-                        onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
-                        onClick={() => setActiveGradingStudentId(item.studentId)}
-                        style={{ borderBottom: '1px solid var(--border-subtle)' }}
-                      >
-                        <td style={{
+                    <thead style={{ position: 'sticky', top: 0, zIndex: 40, borderBottom: '2px solid var(--border-subtle)' }}>
+                      <tr>
+                        <th style={{
                           position: 'sticky',
                           left: 0,
-                          zIndex: 25,
+                          zIndex: 45,
                           background: 'var(--bg-card-solid)',
                           backgroundColor: 'var(--bg-card-solid)',
-                          padding: '8px 6px',
+                          padding: '12px 6px',
                           width: '40px',
                           minWidth: '40px',
                           maxWidth: '40px',
                           textAlign: 'center',
                           boxSizing: 'border-box',
-                          color: 'var(--text-muted)',
+                          borderBottom: '2px solid var(--border-subtle)',
                           borderRight: '1px solid var(--border-subtle)'
-                        }}>{idx + 1}</td>
+                        }}>#</th>
 
-                        <td style={{
+                        <th style={{
                           position: 'sticky',
                           left: '40px',
-                          zIndex: 25,
+                          zIndex: 45,
                           background: 'var(--bg-card-solid)',
                           backgroundColor: 'var(--bg-card-solid)',
-                          padding: '8px 10px',
+                          padding: '12px 10px',
                           width: '210px',
                           minWidth: '210px',
                           maxWidth: '210px',
                           boxSizing: 'border-box',
-                          fontWeight: 700,
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
-                        }}>
-                          {item.student.firstLastName} {item.student.firstName}
-                        </td>
+                          borderBottom: '2px solid var(--border-subtle)'
+                        }}>Estudiante</th>
 
-                        <td style={{
+                        <th style={{
                           position: 'sticky',
                           left: '250px',
-                          zIndex: 25,
+                          zIndex: 45,
                           background: 'var(--bg-card-solid)',
                           backgroundColor: 'var(--bg-card-solid)',
-                          padding: '8px',
+                          padding: '10px 8px',
                           width: '110px',
                           minWidth: '110px',
                           maxWidth: '110px',
                           boxSizing: 'border-box',
                           textAlign: 'center',
                           fontWeight: 800,
-                          fontFamily: 'var(--font-mono)',
                           color: '#06b6d4',
-                          fontSize: '0.9rem'
+                          borderBottom: '2px solid var(--border-subtle)'
                         }}>
-                          {item.cotidianoPts}%
-                        </td>
+                          % COTIDIANO ({cotWeightValue}%)
+                        </th>
 
-                        <td style={{
+                        <th style={{
                           position: 'sticky',
                           left: '360px',
-                          zIndex: 25,
+                          zIndex: 45,
                           background: 'var(--bg-card-solid)',
                           backgroundColor: 'var(--bg-card-solid)',
-                          padding: '8px',
+                          padding: '10px 8px',
                           width: '105px',
                           minWidth: '105px',
                           maxWidth: '105px',
                           boxSizing: 'border-box',
                           textAlign: 'center',
-                          fontFamily: 'var(--font-mono)',
-                          color: 'var(--text-muted)',
+                          borderBottom: '2px solid var(--border-subtle)',
                           borderRight: '2px solid var(--border-subtle)',
                           boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
-                        }}>
-                          {item.puntosCotidianoObtenidos} / {item.totalLessons}
-                        </td>
+                        }}>Ptos Obtenidos</th>
 
-                        {cotidianoSessionsToDisplay.map((sess, sessIdx) => {
-                          const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
-                            attendance: 'PRESENT',
-                            cotidianoLevel: 3,
-                            observation: undefined as string | undefined
-                          };
-
-                          return (
-                            <td key={sess.id} style={{ padding: '6px 8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                                <select
-                                  data-excel-table="cotidiano"
-                                  data-row={idx}
-                                  data-col={sessIdx}
-                                  onKeyDown={(e) => handleExcelKeyDown(e, idx, sessIdx, cotidianoStudentsList.length, 'cotidiano')}
-                                  value={det.cotidianoLevel}
-                                  onFocus={() => setActiveGradingStudentId(item.studentId)}
-                                  onChange={(e) => handleUpdateSessionDetail(sess.id, item.studentId, { cotidianoLevel: parseInt(e.target.value) as any })}
-                                  style={{
-                                    fontSize: '0.75rem',
-                                    padding: '4px 6px',
-                                    borderRadius: '6px',
-                                    border: '1px solid var(--border-subtle)',
-                                    background: 'var(--bg-main)',
-                                    color: det.cotidianoLevel === 3 ? '#16a34a' : det.cotidianoLevel === 2 ? '#d97706' : det.cotidianoLevel === 1 ? '#dc2626' : 'var(--text-muted)',
-                                    fontWeight: 700,
-                                    cursor: 'pointer'
-                                  }}
-                                >
-                                  <option value={3}>Nivel 3 (Avanzado 1.0)</option>
-                                  <option value={2}>Nivel 2 (Intermedio 0.5)</option>
-                                  <option value={1}>Nivel 1 (Inicial 0.25)</option>
-                                  <option value={0}>0 (Ausente / No eval)</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() => openStudentObservation(
-                                    sess,
-                                    item.studentId,
-                                    `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
-                                    det.observation
-                                  )}
-                                  style={{
-                                    position: 'relative',
-                                    background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
-                                    color: det.observation ? '#0891b2' : 'var(--text-muted)',
-                                    border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-subtle)',
-                                    borderRadius: '6px',
-                                    padding: '5px',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    transition: 'all 0.15s ease'
-                                  }}
-                                  title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar nota de clase para este estudiante'}
-                                >
-                                  <MessageSquare size={13} />
-                                  {det.observation && (
-                                    <span style={{
-                                      position: 'absolute',
-                                      top: '-2px',
-                                      right: '-2px',
-                                      width: '6px',
-                                      height: '6px',
-                                      borderRadius: '50%',
-                                      background: '#06b6d4',
-                                      boxShadow: '0 0 4px #06b6d4'
-                                    }} />
-                                  )}
-                                </button>
-                              </div>
-                            </td>
-                          );
-                        })}
+                        {cotidianoSessionsToDisplay.map(sess => (
+                          <th key={sess.id} style={{
+                            padding: '8px 12px',
+                            textAlign: 'center',
+                            borderLeft: '1px solid var(--border-subtle)',
+                            minWidth: '140px',
+                            background: 'var(--bg-card)',
+                            borderBottom: '2px solid var(--border-subtle)'
+                          }}>
+                            <div style={{ fontWeight: 800, color: '#4f46e5' }}>{formatDateDMY(sess.date)}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{sess.lessonsCount} Lecciones</div>
+                          </th>
+                        ))}
 
                         {cotidianoSessionsToDisplay.length === 0 && (
-                          <td style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)' }}>-</td>
+                          <th style={{ padding: '16px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', borderBottom: '2px solid var(--border-subtle)' }}>
+                            No hay clases registradas en {cotidianoPeriodFilter === 'ANUAL' ? 'el año' : cotidianoPeriodFilter === 'I_PERIODO' ? 'el I Periodo' : 'el II Periodo'}.
+                          </th>
                         )}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {cotidianoStudentsList.map((item, idx) => (
+                        <tr
+                          key={item.studentId}
+                          className={`grading-row ${activeGradingStudentId === item.studentId ? 'is-active-grading' : ''}`}
+                          onMouseEnter={() => setActiveGradingStudentId(item.studentId)}
+                          onClick={() => setActiveGradingStudentId(item.studentId)}
+                          style={{ borderBottom: '1px solid var(--border-subtle)' }}
+                        >
+                          <td style={{
+                            position: 'sticky',
+                            left: 0,
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 6px',
+                            width: '40px',
+                            minWidth: '40px',
+                            maxWidth: '40px',
+                            textAlign: 'center',
+                            boxSizing: 'border-box',
+                            color: 'var(--text-muted)',
+                            borderRight: '1px solid var(--border-subtle)'
+                          }}>{idx + 1}</td>
+
+                          <td style={{
+                            position: 'sticky',
+                            left: '40px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px 10px',
+                            width: '210px',
+                            minWidth: '210px',
+                            maxWidth: '210px',
+                            boxSizing: 'border-box',
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            {item.student.firstLastName} {item.student.firstName}
+                          </td>
+
+                          <td style={{
+                            position: 'sticky',
+                            left: '250px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px',
+                            width: '110px',
+                            minWidth: '110px',
+                            maxWidth: '110px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            fontFamily: 'var(--font-mono)',
+                            color: '#06b6d4',
+                            fontSize: '0.9rem'
+                          }}>
+                            {item.cotidianoPts}%
+                          </td>
+
+                          <td style={{
+                            position: 'sticky',
+                            left: '360px',
+                            zIndex: 25,
+                            background: 'var(--bg-card-solid)',
+                            backgroundColor: 'var(--bg-card-solid)',
+                            padding: '8px',
+                            width: '105px',
+                            minWidth: '105px',
+                            maxWidth: '105px',
+                            boxSizing: 'border-box',
+                            textAlign: 'center',
+                            fontFamily: 'var(--font-mono)',
+                            color: 'var(--text-muted)',
+                            borderRight: '2px solid var(--border-subtle)',
+                            boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
+                          }}>
+                            {item.puntosCotidianoObtenidos} / {item.totalLessons}
+                          </td>
+
+                          {cotidianoSessionsToDisplay.map((sess, sessIdx) => {
+                            const det = sessionDetails.find(d => d.sessionId === sess.id && d.studentId === item.studentId) || {
+                              attendance: 'PRESENT',
+                              cotidianoLevel: 3,
+                              observation: undefined as string | undefined
+                            };
+
+                            return (
+                              <td key={sess.id} style={{ padding: '6px 8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                                  <select
+                                    data-excel-table="cotidiano"
+                                    data-row={idx}
+                                    data-col={sessIdx}
+                                    onKeyDown={(e) => handleExcelKeyDown(e, idx, sessIdx, cotidianoStudentsList.length, 'cotidiano')}
+                                    value={det.cotidianoLevel}
+                                    onFocus={() => setActiveGradingStudentId(item.studentId)}
+                                    onChange={(e) => handleUpdateSessionDetail(sess.id, item.studentId, { cotidianoLevel: parseInt(e.target.value) as any })}
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      padding: '4px 6px',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--border-subtle)',
+                                      background: 'var(--bg-main)',
+                                      color: det.cotidianoLevel === 3 ? '#16a34a' : det.cotidianoLevel === 2 ? '#d97706' : det.cotidianoLevel === 1 ? '#dc2626' : 'var(--text-muted)',
+                                      fontWeight: 700,
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    <option value={3}>Nivel 3 (Avanzado 1.0)</option>
+                                    <option value={2}>Nivel 2 (Intermedio 0.5)</option>
+                                    <option value={1}>Nivel 1 (Inicial 0.25)</option>
+                                    <option value={0}>0 (Ausente / No eval)</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => openStudentObservation(
+                                      sess,
+                                      item.studentId,
+                                      `${item.student.firstLastName} ${item.student.secondLastName || ''} ${item.student.firstName}`.trim(),
+                                      det.observation
+                                    )}
+                                    style={{
+                                      position: 'relative',
+                                      background: det.observation ? 'rgba(6, 182, 212, 0.15)' : 'transparent',
+                                      color: det.observation ? '#0891b2' : 'var(--text-muted)',
+                                      border: det.observation ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid var(--border-subtle)',
+                                      borderRadius: '6px',
+                                      padding: '5px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'all 0.15s ease'
+                                    }}
+                                    title={det.observation ? `Observación: "${det.observation}" (clic para ver/editar)` : 'Agregar nota de clase para este estudiante'}
+                                  >
+                                    <MessageSquare size={13} />
+                                    {det.observation && (
+                                      <span style={{
+                                        position: 'absolute',
+                                        top: '-2px',
+                                        right: '-2px',
+                                        width: '6px',
+                                        height: '6px',
+                                        borderRadius: '50%',
+                                        background: '#06b6d4',
+                                        boxShadow: '0 0 4px #06b6d4'
+                                      }} />
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                            );
+                          })}
+
+                          {cotidianoSessionsToDisplay.length === 0 && (
+                            <td style={{ padding: '12px', textAlign: 'center', color: 'var(--text-muted)' }}>-</td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
@@ -6376,6 +6406,72 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* ========================================================
+              TAB 10: ALERTAS EXCLUSIVAS DE ESTA SECCIÓN Y MATERIA
+             ======================================================== */}
+          {activeTab === 'ALERTAS' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {onOpenGroupAlerts && groupPendingAlertsCount > assignmentPendingAlertsCount && (
+                <div
+                  className="glass-panel no-print"
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    border: '1px solid rgba(79, 70, 229, 0.25)',
+                    background: 'rgba(79, 70, 229, 0.06)'
+                  }}
+                >
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-main)', fontWeight: 600 }}>
+                    Esta vista muestra solo las alertas de <strong>{subject.name}</strong> en la <strong>Sección {group.sectionCode}</strong>.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenGroupAlerts}
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontWeight: 700, fontSize: '0.78rem' }}
+                  >
+                    Ver todas las alertas de Secc. {group.sectionCode} ({groupPendingAlertsCount})
+                  </button>
+                </div>
+              )}
+
+              <ParentAlertsView
+                institutionId={group.institutionId}
+                institutionName={institutionName}
+                institutionLogoUrl={institutionLogoUrl}
+                currentUser={
+                  currentUser || {
+                    id: assignment.teacherId,
+                    name: teacherName,
+                    email: '',
+                    role: userRole || 'TEACHER',
+                    institutionId: group.institutionId
+                  }
+                }
+                teachers={teachers}
+                groups={[group]}
+                subjects={[subject]}
+                students={students}
+                assignments={[assignment]}
+                evaluationConfigs={[config]}
+                sessions={sessions}
+                sessionDetails={sessionDetails}
+                taskGrades={taskGrades}
+                examGrades={examGrades}
+                projectGrades={projectGrades}
+                portfolioGrades={portfolioGrades}
+                initialGroupFilterId={group.id}
+                scopedSubjectId={subject.id}
+                onDataChanged={onDataChanged}
+              />
             </div>
           )}
         </div>

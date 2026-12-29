@@ -971,6 +971,18 @@ export const App: React.FC = () => {
             const effectiveSuggestedLessons =
               suggestedLessonsCount ?? autoTodayBlockForSelected?.lessonsCount;
 
+            const selectedAssignmentPendingAlertsCount =
+              livePendingAlertsInfo.suggested.filter(
+                a => a.group.id === selectedAssignment.groupId && a.subject?.id === selectedAssignment.subjectId
+              ).length +
+              parentAlerts.filter(
+                a =>
+                  a.institutionId === currentInstitution.id &&
+                  a.groupId === selectedAssignment.groupId &&
+                  a.subjectId === selectedAssignment.subjectId &&
+                  a.status === 'PENDING'
+              ).length;
+
             const selectedGroupPendingAlertsCount =
               livePendingAlertsInfo.suggested.filter(a => a.group.id === selectedAssignment.groupId).length +
               parentAlerts.filter(
@@ -984,6 +996,9 @@ export const App: React.FC = () => {
               /* VISTA 2: Calificaciones Grupales / Workspace del Grupo */
               <GroupWorkspaceView
                 institutionName={currentInstitution?.name || 'ALL-IN'}
+                institutionLogoUrl={currentInstitution?.logoUrl}
+                currentUser={currentUser}
+                teachers={institutionTeachers}
                 userRole={currentUser.role}
                 assignment={selectedAssignment}
                 group={activeGroup}
@@ -1000,6 +1015,7 @@ export const App: React.FC = () => {
                 portfolioGrades={portfolioGrades.filter(p => p.assignmentId === selectedAssignment.id)}
                 liveScheduledClass={liveScheduledClass}
                 suggestedLessonsCount={effectiveSuggestedLessons}
+                assignmentPendingAlertsCount={selectedAssignmentPendingAlertsCount}
                 groupPendingAlertsCount={selectedGroupPendingAlertsCount}
                 onOpenGroupAlerts={() => {
                   setAlertsInitialGroupId(selectedAssignment.groupId);
