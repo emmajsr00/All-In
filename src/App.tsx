@@ -31,6 +31,8 @@ import { DeveloperView } from './components/DeveloperView';
 import { TeacherInstitutionHub } from './components/TeacherInstitutionHub';
 import { TeacherSidebar, TeacherTab } from './components/TeacherSidebar';
 import { AdminSidebar, DirectorTab, DeveloperTab } from './components/AdminSidebar';
+import { ChalkboardLogoutOverlay } from './components/ChalkboardLogoutOverlay';
+import { appConfirm } from './lib/uiNotify';
 
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,7 @@ export const App: React.FC = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
     return localStorage.getItem('allin_auth_user_id');
   });
+  const [logoutAnimUserName, setLogoutAnimUserName] = useState<string | null>(null);
   const [isDeveloperPanelActive, setIsDeveloperPanelActive] = useState<boolean>(() => {
     const saved = localStorage.getItem('allin_nav_dev_panel');
     return saved !== null ? saved === 'true' : true;
@@ -283,7 +286,16 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (logoutAnimUserName !== null) return;
+    const confirmed = await appConfirm('¿Estás seguro de que deseas cerrar sesión?', {
+      title: 'Cerrar Sesión',
+      confirmLabel: 'Sí, cerrar sesión',
+      cancelLabel: 'Cancelar',
+      variant: 'warning'
+    });
+    if (!confirmed) return;
+
     const exitingUser = currentUserId ? allUsers.find(u => u.id === currentUserId) || null : null;
     if (exitingUser) {
       void logAuditEvent({
@@ -292,21 +304,33 @@ export const App: React.FC = () => {
         summary: `Cerró sesión (${exitingUser.role})`
       });
     }
-    setAuditActorContext(null);
-    setCurrentUserId(null);
-    localStorage.removeItem('allin_auth_user_id');
-    localStorage.removeItem('allin_teacher_active_inst_id');
-    sessionStorage.removeItem('allin_teacher_active_inst_id');
-    localStorage.removeItem('allin_nav_assignment_id');
-    localStorage.removeItem('allin_nav_dev_inst_id');
-    localStorage.removeItem('allin_nav_dev_panel');
-    localStorage.removeItem('allin_nav_teacher_tab');
-    localStorage.removeItem('allin_nav_director_tab');
-    localStorage.removeItem('allin_nav_dev_tab');
-    setTeacherSelectedInstitutionId(null);
-    setSelectedDevInstitutionId(null);
-    setSelectedAssignment(null);
-    setIsDeveloperPanelActive(false);
+
+    // Mostrar animación de "borrando la pizarra" antes de regresar al login
+    setIsMobileDrawerOpen(false);
+    setLogoutAnimUserName(exitingUser?.name || '');
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    window.setTimeout(() => {
+      setAuditActorContext(null);
+      setCurrentUserId(null);
+      localStorage.removeItem('allin_auth_user_id');
+      localStorage.removeItem('allin_teacher_active_inst_id');
+      sessionStorage.removeItem('allin_teacher_active_inst_id');
+      localStorage.removeItem('allin_nav_assignment_id');
+      localStorage.removeItem('allin_nav_dev_inst_id');
+      localStorage.removeItem('allin_nav_dev_panel');
+      localStorage.removeItem('allin_nav_teacher_tab');
+      localStorage.removeItem('allin_nav_director_tab');
+      localStorage.removeItem('allin_nav_dev_tab');
+      setTeacherSelectedInstitutionId(null);
+      setSelectedDevInstitutionId(null);
+      setSelectedAssignment(null);
+      setIsDeveloperPanelActive(false);
+      setLogoutAnimUserName(null);
+    }, prefersReduced ? 220 : 1550);
   };
 
   if (loading) {
@@ -392,24 +416,27 @@ export const App: React.FC = () => {
 
   if (shouldShowInstitutionHub) {
     return (
-      <TeacherInstitutionHub
-        currentUser={currentUser}
-        allInstitutions={userAllowedInstitutions}
-        groups={groups}
-        assignments={assignments}
-        onSelectInstitution={(instId) => {
-          setTeacherSelectedInstitutionId(instId);
-          localStorage.setItem('allin_teacher_active_inst_id', instId);
-          sessionStorage.setItem('allin_teacher_active_inst_id', instId);
-          setSelectedDevInstitutionId(instId);
-          handleSelectAssignment(null);
-          setTeacherActiveTab('overview');
-          setDirectorActiveTab('ACADEMIC');
-        }}
-        onLogout={handleLogout}
-        isDarkMode={isDarkMode}
-        onToggleTheme={toggleTheme}
-      />
+      <>
+        <TeacherInstitutionHub
+          currentUser={currentUser}
+          allInstitutions={userAllowedInstitutions}
+          groups={groups}
+          assignments={assignments}
+          onSelectInstitution={(instId) => {
+            setTeacherSelectedInstitutionId(instId);
+            localStorage.setItem('allin_teacher_active_inst_id', instId);
+            sessionStorage.setItem('allin_teacher_active_inst_id', instId);
+            setSelectedDevInstitutionId(instId);
+            handleSelectAssignment(null);
+            setTeacherActiveTab('overview');
+            setDirectorActiveTab('ACADEMIC');
+          }}
+          onLogout={handleLogout}
+          isDarkMode={isDarkMode}
+          onToggleTheme={toggleTheme}
+        />
+        {logoutAnimUserName !== null && <ChalkboardLogoutOverlay userName={logoutAnimUserName} />}
+      </>
     );
   }
 
@@ -683,12 +710,12 @@ export const App: React.FC = () => {
           onToggleSidebar={
             hasAnySidebar
               ? () => {
-                  if (isMobileViewport) {
-                    setIsMobileDrawerOpen(prev => !prev);
-                  } else {
-                    setIsSidebarCollapsed(prev => !prev);
-                  }
+                if (isMobileViewport) {
+                  setIsMobileDrawerOpen(prev => !prev);
+                } else {
+                  setIsSidebarCollapsed(prev => !prev);
                 }
+              }
               : undefined
           }
           isSidebarCollapsed={isMobileViewport ? !isMobileDrawerOpen : isSidebarCollapsed}
@@ -945,6 +972,9 @@ export const App: React.FC = () => {
           onDataChanged={loadAppData}
         />
       )}
+
+      {/* Animación escolar "Borrando la pizarra" al cerrar sesión */}
+      {logoutAnimUserName !== null && <ChalkboardLogoutOverlay userName={logoutAnimUserName} />}
     </div>
   );
 };
