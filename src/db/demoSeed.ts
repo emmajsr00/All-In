@@ -88,9 +88,9 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       membershipPlan: 'ANNUAL'
     },
     {
-      id: 'user-hellen',
-      name: 'Prof. Hellen María Rodríguez R.',
-      email: 'hrodriguez@mep.go.cr',
+      id: 'user-sofia',
+      name: 'Prof. Sofía Alejandra Campos M.',
+      email: 'scampos@demo.allin.cr',
       password: '123',
       role: 'TEACHER',
       institutionId: 'inst-ctp-poas',
@@ -125,7 +125,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       sectionCode: '12-1',
       specialty: 'Ejecutivo para Centro de Servicios',
       year: 2026,
-      guideTeacherId: 'user-hellen'
+      guideTeacherId: 'user-sofia'
     },
     {
       id: 'grp-11-2',
@@ -135,7 +135,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       sectionCode: '11-2',
       specialty: 'Ejecutivo para Centro de Servicios',
       year: 2026,
-      guideTeacherId: 'user-hellen'
+      guideTeacherId: 'user-sofia'
     },
     {
       id: 'grp-tutor-a',
@@ -157,7 +157,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       name: 'English Oriented to Business & Customer Service',
       code: 'ENG-BUS',
       color: '#4f46e5',
-      teacherId: 'user-hellen'
+      teacherId: 'user-sofia'
     },
     {
       id: 'sub-eng-oral',
@@ -165,7 +165,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       name: 'Oral Communication Lab',
       code: 'ENG-ORAL',
       color: '#0891b2',
-      teacherId: 'user-hellen'
+      teacherId: 'user-sofia'
     },
     {
       id: 'sub-math-tutoring',
@@ -179,24 +179,24 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
 
   const assignments: TeacherAssignment[] = [
     {
-      id: 'asg-hellen-12-1-bus',
-      teacherId: 'user-hellen',
+      id: 'asg-sofia-12-1-bus',
+      teacherId: 'user-sofia',
       groupId: 'grp-12-1',
       subjectId: 'sub-eng-business',
       classroom: 'Lab. Idiomas 2',
       isGuia: true
     },
     {
-      id: 'asg-hellen-12-1-oral',
-      teacherId: 'user-hellen',
+      id: 'asg-sofia-12-1-oral',
+      teacherId: 'user-sofia',
       groupId: 'grp-12-1',
       subjectId: 'sub-eng-oral',
       classroom: 'Aula 14',
       isGuia: false
     },
     {
-      id: 'asg-hellen-11-2-bus',
-      teacherId: 'user-hellen',
+      id: 'asg-sofia-11-2-bus',
+      teacherId: 'user-sofia',
       groupId: 'grp-11-2',
       subjectId: 'sub-eng-business',
       classroom: 'Aula 22',
@@ -342,8 +342,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
 
   const evaluationConfigs: EvaluationConfig[] = [
     {
-      id: 'cfg-asg-hellen-12-1-bus',
-      assignmentId: 'asg-hellen-12-1-bus',
+      id: 'cfg-asg-sofia-12-1-bus',
+      assignmentId: 'asg-sofia-12-1-bus',
       periodId: 'I_PERIODO',
       passingGrade: 70,
       periodWeight: 50,
@@ -374,8 +374,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       ]
     },
     {
-      id: 'cfg-asg-hellen-12-1-oral',
-      assignmentId: 'asg-hellen-12-1-oral',
+      id: 'cfg-asg-sofia-12-1-oral',
+      assignmentId: 'asg-sofia-12-1-oral',
       periodId: 'I_PERIODO',
       passingGrade: 70,
       periodWeight: 50,
@@ -391,8 +391,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       projectDefinitions: []
     },
     {
-      id: 'cfg-asg-hellen-11-2-bus',
-      assignmentId: 'asg-hellen-11-2-bus',
+      id: 'cfg-asg-sofia-11-2-bus',
+      assignmentId: 'asg-sofia-11-2-bus',
       periodId: 'I_PERIODO',
       passingGrade: 70,
       periodWeight: 50,
@@ -428,17 +428,17 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
   ];
 
   const indicators: LearningIndicator[] = [
-    { id: 'ind-01', assignmentId: 'asg-hellen-12-1-bus', code: 'IND-01', skillArea: 'Listening & Speaking', description: 'Identifies customer needs during business calls accurately.' },
-    { id: 'ind-02', assignmentId: 'asg-hellen-12-1-bus', code: 'IND-02', skillArea: 'Business Writing', description: 'Drafts formal follow-up emails and service proposals.' },
-    { id: 'ind-03', assignmentId: 'asg-hellen-12-1-bus', code: 'IND-03', skillArea: 'Problem Solving', description: 'Resolves escalated customer complaints using polite formulas.' }
+    { id: 'ind-01', assignmentId: 'asg-sofia-12-1-bus', code: 'IND-01', skillArea: 'Listening & Speaking', description: 'Identifies customer needs during business calls accurately.' },
+    { id: 'ind-02', assignmentId: 'asg-sofia-12-1-bus', code: 'IND-02', skillArea: 'Business Writing', description: 'Drafts formal follow-up emails and service proposals.' },
+    { id: 'ind-03', assignmentId: 'asg-sofia-12-1-bus', code: 'IND-03', skillArea: 'Problem Solving', description: 'Resolves escalated customer complaints using polite formulas.' }
   ];
 
   const classSessions: ClassSession[] = [
-    { id: 'sess-01', assignmentId: 'asg-hellen-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-02', lessonsCount: 3, topic: 'Business Etiquette & Greeting Customers', indicatorId: 'ind-01' },
-    { id: 'sess-02', assignmentId: 'asg-hellen-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-09', lessonsCount: 3, topic: 'Handling Phone Escalations', indicatorId: 'ind-01' },
-    { id: 'sess-03', assignmentId: 'asg-hellen-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-16', lessonsCount: 3, topic: 'Professional Email Writing Workshop', indicatorId: 'ind-02' },
-    { id: 'sess-04', assignmentId: 'asg-hellen-12-1-bus', periodId: 'II_PERIODO', date: '2026-07-20', lessonsCount: 3, topic: 'Advanced Negotiation & Client Retention', indicatorId: 'ind-03' },
-    { id: 'sess-05', assignmentId: 'asg-hellen-12-1-bus', periodId: 'II_PERIODO', date: '2026-08-03', lessonsCount: 3, topic: 'Final Business Pitch Practice', indicatorId: 'ind-03' }
+    { id: 'sess-01', assignmentId: 'asg-sofia-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-02', lessonsCount: 3, topic: 'Business Etiquette & Greeting Customers', indicatorId: 'ind-01' },
+    { id: 'sess-02', assignmentId: 'asg-sofia-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-09', lessonsCount: 3, topic: 'Handling Phone Escalations', indicatorId: 'ind-01' },
+    { id: 'sess-03', assignmentId: 'asg-sofia-12-1-bus', periodId: 'I_PERIODO', date: '2026-03-16', lessonsCount: 3, topic: 'Professional Email Writing Workshop', indicatorId: 'ind-02' },
+    { id: 'sess-04', assignmentId: 'asg-sofia-12-1-bus', periodId: 'II_PERIODO', date: '2026-07-20', lessonsCount: 3, topic: 'Advanced Negotiation & Client Retention', indicatorId: 'ind-03' },
+    { id: 'sess-05', assignmentId: 'asg-sofia-12-1-bus', periodId: 'II_PERIODO', date: '2026-08-03', lessonsCount: 3, topic: 'Final Business Pitch Practice', indicatorId: 'ind-03' }
   ];
 
   const grp12Students = students.filter(s => s.groupId === 'grp-12-1');
@@ -469,28 +469,28 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
   grp12Students.forEach((st, idx) => {
     const isLow = idx === 8;
     taskGrades.push(
-      { id: `tg-${st.id}-1-p1`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', taskId: 'tdef-1', taskNumber: 1, percentageEarned: isLow ? 0 : 4.8, pointsEarned: isLow ? 0 : 19 },
-      { id: `tg-${st.id}-2-p1`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', taskId: 'tdef-2', taskNumber: 2, percentageEarned: isLow ? 2.5 : 4.6, pointsEarned: isLow ? 10 : 18 },
-      { id: `tg-${st.id}-1-p2`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', taskId: 'tdef-3', taskNumber: 1, percentageEarned: isLow ? 3.0 : 4.9, pointsEarned: isLow ? 12 : 19.5 }
+      { id: `tg-${st.id}-1-p1`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', taskId: 'tdef-1', taskNumber: 1, percentageEarned: isLow ? 0 : 4.8, pointsEarned: isLow ? 0 : 19 },
+      { id: `tg-${st.id}-2-p1`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', taskId: 'tdef-2', taskNumber: 2, percentageEarned: isLow ? 2.5 : 4.6, pointsEarned: isLow ? 10 : 18 },
+      { id: `tg-${st.id}-1-p2`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', taskId: 'tdef-3', taskNumber: 1, percentageEarned: isLow ? 3.0 : 4.9, pointsEarned: isLow ? 12 : 19.5 }
     );
     examGrades.push(
-      { id: `eg-${st.id}-1-p1`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', examId: 'edef-1', examNumber: 1, percentageEarned: isLow ? 10.0 : 18.5, pointsEarned: isLow ? 20 : 37 },
-      { id: `eg-${st.id}-2-p1`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', examId: 'edef-2', examNumber: 2, percentageEarned: isLow ? 14.0 : 23.0, pointsEarned: isLow ? 28 : 46 },
-      { id: `eg-${st.id}-1-p2`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', examId: 'edef-3', examNumber: 1, percentageEarned: isLow ? 12.0 : 19.0, pointsEarned: isLow ? 24 : 38 }
+      { id: `eg-${st.id}-1-p1`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', examId: 'edef-1', examNumber: 1, percentageEarned: isLow ? 10.0 : 18.5, pointsEarned: isLow ? 20 : 37 },
+      { id: `eg-${st.id}-2-p1`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', examId: 'edef-2', examNumber: 2, percentageEarned: isLow ? 14.0 : 23.0, pointsEarned: isLow ? 28 : 46 },
+      { id: `eg-${st.id}-1-p2`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', examId: 'edef-3', examNumber: 1, percentageEarned: isLow ? 12.0 : 19.0, pointsEarned: isLow ? 24 : 38 }
     );
     projectGrades.push(
-      { id: `pg-${st.id}-1-p1`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', projectId: 'pdef-1', projectNumber: 1, percentageEarned: isLow ? 10.5 : 14.5, pointsEarned: isLow ? 21 : 29 },
-      { id: `pg-${st.id}-1-p2`, assignmentId: 'asg-hellen-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', projectId: 'pdef-2', projectNumber: 1, percentageEarned: isLow ? 11.0 : 14.8, pointsEarned: isLow ? 22 : 29.5 }
+      { id: `pg-${st.id}-1-p1`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'I_PERIODO', projectId: 'pdef-1', projectNumber: 1, percentageEarned: isLow ? 10.5 : 14.5, pointsEarned: isLow ? 21 : 29 },
+      { id: `pg-${st.id}-1-p2`, assignmentId: 'asg-sofia-12-1-bus', studentId: st.id, periodId: 'II_PERIODO', projectId: 'pdef-2', projectNumber: 1, percentageEarned: isLow ? 11.0 : 14.8, pointsEarned: isLow ? 22 : 29.5 }
     );
   });
 
   const schedules: ScheduleItem[] = [
-    { id: 'sch-01', teacherId: 'user-hellen', groupId: 'grp-12-1', subjectId: 'sub-eng-business', dayOfWeek: 1, startTime: '07:00', endTime: '07:40', classroom: 'Lab. Idiomas 2', assignedByAdmin: true },
-    { id: 'sch-02', teacherId: 'user-hellen', groupId: 'grp-12-1', subjectId: 'sub-eng-business', dayOfWeek: 1, startTime: '07:40', endTime: '08:20', classroom: 'Lab. Idiomas 2', assignedByAdmin: true },
-    { id: 'sch-03', teacherId: 'user-hellen', groupId: 'grp-12-1', subjectId: 'sub-eng-oral', dayOfWeek: 2, startTime: '08:35', endTime: '09:15', classroom: 'Aula 14', assignedByAdmin: true },
-    { id: 'sch-04', teacherId: 'user-hellen', groupId: 'grp-12-1', subjectId: 'sub-eng-oral', dayOfWeek: 2, startTime: '09:15', endTime: '09:55', classroom: 'Aula 14', assignedByAdmin: true },
-    { id: 'sch-05', teacherId: 'user-hellen', groupId: 'grp-11-2', subjectId: 'sub-eng-business', dayOfWeek: 4, startTime: '07:00', endTime: '07:40', classroom: 'Aula 22', assignedByAdmin: true },
-    { id: 'sch-06', teacherId: 'user-hellen', groupId: 'grp-11-2', subjectId: 'sub-eng-business', dayOfWeek: 4, startTime: '07:40', endTime: '08:20', classroom: 'Aula 22', assignedByAdmin: true }
+    { id: 'sch-01', teacherId: 'user-sofia', groupId: 'grp-12-1', subjectId: 'sub-eng-business', dayOfWeek: 1, startTime: '07:00', endTime: '07:40', classroom: 'Lab. Idiomas 2', assignedByAdmin: true },
+    { id: 'sch-02', teacherId: 'user-sofia', groupId: 'grp-12-1', subjectId: 'sub-eng-business', dayOfWeek: 1, startTime: '07:40', endTime: '08:20', classroom: 'Lab. Idiomas 2', assignedByAdmin: true },
+    { id: 'sch-03', teacherId: 'user-sofia', groupId: 'grp-12-1', subjectId: 'sub-eng-oral', dayOfWeek: 2, startTime: '08:35', endTime: '09:15', classroom: 'Aula 14', assignedByAdmin: true },
+    { id: 'sch-04', teacherId: 'user-sofia', groupId: 'grp-12-1', subjectId: 'sub-eng-oral', dayOfWeek: 2, startTime: '09:15', endTime: '09:55', classroom: 'Aula 14', assignedByAdmin: true },
+    { id: 'sch-05', teacherId: 'user-sofia', groupId: 'grp-11-2', subjectId: 'sub-eng-business', dayOfWeek: 4, startTime: '07:00', endTime: '07:40', classroom: 'Aula 22', assignedByAdmin: true },
+    { id: 'sch-06', teacherId: 'user-sofia', groupId: 'grp-11-2', subjectId: 'sub-eng-business', dayOfWeek: 4, startTime: '07:40', endTime: '08:20', classroom: 'Aula 22', assignedByAdmin: true }
   ];
 
   const conductIncidents: ConductIncident[] = [
@@ -498,8 +498,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       id: 'cond-demo-01',
       studentId: 'std-09',
       groupId: 'grp-12-1',
-      teacherId: 'user-hellen',
-      teacherName: 'Prof. Hellen María Rodríguez R.',
+      teacherId: 'user-sofia',
+      teacherName: 'Prof. Sofía Alejandra Campos M.',
       subjectId: 'sub-eng-business',
       subjectName: 'English Oriented to Business & Customer Service',
       periodId: 'I_PERIODO',
@@ -520,15 +520,15 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       studentId: 'std-09',
       groupId: 'grp-12-1',
       subjectId: 'sub-eng-business',
-      createdByUserId: 'user-hellen',
-      createdByName: 'Prof. Hellen María Rodríguez R.',
-      senderEmail: 'hrodriguez@mep.go.cr',
+      createdByUserId: 'user-sofia',
+      createdByName: 'Prof. Sofía Alejandra Campos M.',
+      senderEmail: 'scampos@demo.allin.cr',
       ccEmail: 'orientacion@ctppoas.ed.cr',
       category: 'ABSENCE',
       priority: 'HIGH',
       status: 'SENT',
       title: 'Aviso de Ausencias — English Oriented to Business & Customer Service',
-      message: 'Estimado(a) Marta Irola:\n\nLe informamos desde CTP San Rafael de Poás que Danny Martínez Irola (Sección 12-1) registra 2 ausencias injustificadas recientes en English Oriented to Business & Customer Service. Agradecemos su comunicación y respaldo.\n\nAtentamente,\nProf. Hellen María Rodríguez R.\nCorreo docente: hrodriguez@mep.go.cr',
+      message: 'Estimado(a) Marta Irola:\n\nLe informamos desde CTP San Rafael de Poás que Danny Martínez Irola (Sección 12-1) registra 2 ausencias injustificadas recientes en English Oriented to Business & Customer Service. Agradecemos su comunicación y respaldo.\n\nAtentamente,\nProf. Sofía Alejandra Campos M.\nCorreo docente: scampos@demo.allin.cr',
       guardianName: 'Marta Irola',
       guardianContact: '8841-2209',
       guardianEmail: 'encargado.std-09@demo.allin.cr',

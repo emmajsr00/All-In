@@ -415,7 +415,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => handleQuickDemoLogin('hrodriguez@mep.go.cr', '123')}
+                onClick={() => handleQuickDemoLogin('scampos@demo.allin.cr', '123')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -433,7 +433,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <UserCheck size={16} color="#059669" />
                   <div style={{ textAlign: 'left' }}>
                     <div style={{ fontWeight: 800 }}>Docente Institucional</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Hellen Rodríguez • Secciones 12-1 y 11-2</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Sofía Campos • Secciones 12-1 y 11-2</div>
                   </div>
                 </div>
                 <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#059669' }}>Entrar →</span>
