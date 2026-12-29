@@ -84,6 +84,9 @@ interface ParentAlertsViewProps {
   portfolioGrades?: PortfolioGrade[];
   initialGroupFilterId?: string;
   scopedSubjectId?: string;
+  externalAlertRules?: ParentAlertAutoRules;
+  otherAlertsCount?: number;
+  onViewAllAlerts?: () => void;
   onDataChanged?: () => void;
 }
 
@@ -181,11 +184,16 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   portfolioGrades = [],
   initialGroupFilterId,
   scopedSubjectId,
+  externalAlertRules,
+  otherAlertsCount = 0,
+  onViewAllAlerts,
   onDataChanged
 }) => {
   const [alerts, setAlerts] = useState<ParentAlert[]>([]);
   const [conductIncidents, setConductIncidents] = useState<ConductIncident[]>([]);
-  const [alertRules, setAlertRules] = useState<ParentAlertAutoRules>(DEFAULT_ALERT_RULES);
+  const [alertRules, setAlertRules] = useState<ParentAlertAutoRules>(() =>
+    externalAlertRules ? mergeAlertRules(externalAlertRules, '') : DEFAULT_ALERT_RULES
+  );
   const [institutionEmail, setInstitutionEmail] = useState<string>('');
   const [rulesSavedNotice, setRulesSavedNotice] = useState(false);
 
@@ -248,12 +256,21 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       const scopedAlerts = allAlerts
         .filter(a => {
           if (!visibleGroupIds.has(a.groupId)) return false;
-          if (scopedSubjectId && a.subjectId !== scopedSubjectId) return false;
+          if (scopedSubjectId) {
+            if (a.subjectId && a.subjectId !== scopedSubjectId) return false;
+            if (!a.subjectId && a.category !== 'CONDUCT') return false;
+          }
           return true;
         })
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setAlerts(scopedAlerts);
-      setConductIncidents(scopedSubjectId ? [] : allConduct.filter(c => visibleGroupIds.has(c.groupId)));
+      setConductIncidents(
+        allConduct.filter(c => {
+          if (!visibleGroupIds.has(c.groupId)) return false;
+          if (scopedSubjectId && c.subjectId && c.subjectId !== scopedSubjectId) return false;
+          return true;
+        })
+      );
       const instMail = inst?.email?.trim() || '';
       setInstitutionEmail(instMail);
       setAlertRules(mergeAlertRules(inst?.alertRules, instMail));
@@ -265,6 +282,12 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   useEffect(() => {
     loadData();
   }, [institutionId, groups.length, scopedSubjectId]);
+
+  useEffect(() => {
+    if (externalAlertRules) {
+      setAlertRules(mergeAlertRules(externalAlertRules, institutionEmail));
+    }
+  }, [externalAlertRules, institutionEmail]);
 
   useEffect(() => {
     if (printingAlert && printNoticeRef.current) {
@@ -1932,11 +1955,26 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
             <div className="glass-panel" style={{ padding: '44px 24px', textAlign: 'center', borderRadius: '16px' }}>
               <CheckCircle2 size={38} color="#10b981" style={{ marginBottom: '10px' }} />
               <h3 style={{ margin: '0 0 6px 0', fontSize: '1.08rem', fontWeight: 800 }}>
-                ¡Sin alertas con las {activeRulesCount} regla(s) configuradas!
+                ¡Sin alertas en {scopedSubjectId && groups[0] && subjects[0] ? `Secc. ${groups[0].sectionCode} • ${subjects[0].name}` : `las ${activeRulesCount} regla(s) configuradas`}!
               </h3>
               <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                Ningún estudiante cumple actualmente con los umbrales de alerta que activaste.
+                Ningún estudiante de esta clase cumple actualmente con los umbrales de alerta activos.
               </p>
+              {scopedSubjectId && otherAlertsCount > 0 && onViewAllAlerts && (
+                <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#d97706' }}>
+                    Tienes {otherAlertsCount} {otherAlertsCount === 1 ? 'alerta pendiente' : 'alertas pendientes'} en otras secciones o materias.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onViewAllAlerts}
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontWeight: 700 }}
+                  >
+                    Ver todas las alertas ({otherAlertsCount})
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             (() => {

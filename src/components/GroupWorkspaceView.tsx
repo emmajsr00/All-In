@@ -59,7 +59,8 @@ import type {
   RecoveryExamGrade,
   AcademicPeriodConfig,
   UserRole,
-  User
+  User,
+  ParentAlertAutoRules
 } from '../types';
 import {
   computeMEPStudentGrades,
@@ -95,8 +96,10 @@ import { ParentAlertsView } from './ParentAlertsView';
 
 
 interface GroupWorkspaceViewProps {
+  institutionId?: string;
   institutionName: string;
   institutionLogoUrl?: string;
+  institutionAlertRules?: ParentAlertAutoRules;
   currentUser?: User;
   teachers?: User[];
   userRole?: UserRole;
@@ -125,7 +128,9 @@ interface GroupWorkspaceViewProps {
   suggestedLessonsCount?: number;
   assignmentPendingAlertsCount?: number;
   groupPendingAlertsCount?: number;
+  totalInstitutionPendingAlertsCount?: number;
   onOpenGroupAlerts?: () => void;
+  onOpenAllAlerts?: () => void;
   onSwitchToAssignment?: (assignment: TeacherAssignment, suggestedLessonsCount?: number) => void;
   onBackToDashboard: () => void;
   onOpenRubricsConfig: () => void;
@@ -148,8 +153,10 @@ type TabType =
 type DossierViewMode = 'ALL' | 'ASISTENCIA' | 'COTIDIANO' | 'TAREAS' | 'EVALUACIONES' | 'PROYECTOS';
 
 export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
+  institutionId,
   institutionName,
   institutionLogoUrl,
+  institutionAlertRules,
   currentUser,
   teachers = [],
   userRole,
@@ -170,7 +177,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   suggestedLessonsCount,
   assignmentPendingAlertsCount = 0,
   groupPendingAlertsCount = 0,
+  totalInstitutionPendingAlertsCount = 0,
   onOpenGroupAlerts,
+  onOpenAllAlerts,
   onSwitchToAssignment,
   onBackToDashboard,
   onOpenRubricsConfig,
@@ -1590,8 +1599,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
       // En Modo Demo, si la institución aún no tenía reglas de alertas activadas, activamos reglas de muestra
       // para que al presionar el dado se dispare de inmediato al menos una alerta visible para probar el flujo.
-      if (group.institutionId) {
-        const inst = await db.institutions.get(group.institutionId);
+      const targetInstId = institutionId || group.institutionId;
+      if (targetInstId) {
+        const inst = await db.institutions.get(targetInstId);
         if (inst) {
           const currentRules = mergeAlertRules(inst.alertRules, inst.email || '');
           if (countActiveAlertRules(currentRules) === 0) {
@@ -6444,7 +6454,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
               )}
 
               <ParentAlertsView
-                institutionId={group.institutionId}
+                key={assignment.id}
+                institutionId={institutionId || group.institutionId}
                 institutionName={institutionName}
                 institutionLogoUrl={institutionLogoUrl}
                 currentUser={
@@ -6453,7 +6464,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                     name: teacherName,
                     email: '',
                     role: userRole || 'TEACHER',
-                    institutionId: group.institutionId
+                    institutionId: institutionId || group.institutionId
                   }
                 }
                 teachers={teachers}
@@ -6470,6 +6481,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 portfolioGrades={portfolioGrades}
                 initialGroupFilterId={group.id}
                 scopedSubjectId={subject.id}
+                externalAlertRules={institutionAlertRules}
+                otherAlertsCount={Math.max(0, totalInstitutionPendingAlertsCount - assignmentPendingAlertsCount)}
+                onViewAllAlerts={onOpenAllAlerts || onOpenGroupAlerts}
                 onDataChanged={onDataChanged}
               />
             </div>

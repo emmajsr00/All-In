@@ -578,12 +578,14 @@ export function computeSuggestedParentAlerts(input: ComputeAlertsInput): Suggest
         const incTeacherName = inc.teacherName || incTeacher?.name || currentUser.name;
         const incTeacherEmail = incTeacher?.email || currentUser.email || '';
         const incEmailFooter = incTeacherEmail ? `\nCorreo docente: ${incTeacherEmail}` : '';
+        const incSub = inc.subjectId ? subjects.find(s => s.id === inc.subjectId) : undefined;
 
         pushIfActive({
           id: `COND-${inc.id}`,
           signature: `cond:${inc.id}:${inc.pointsDeducted}`,
           student: st,
           group: grp,
+          subject: incSub,
           teacherName: incTeacherName,
           teacherEmail: incTeacherEmail,
           category: 'CONDUCT',

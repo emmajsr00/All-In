@@ -375,32 +375,33 @@ export const App: React.FC = () => {
     if (!activeAlertUser || !activeAlertInst) {
       return { suggested: [] as ReturnType<typeof computeSuggestedParentAlerts>, totalCount: 0 };
     }
-    const instGrps = groups.filter(g => g.institutionId === activeAlertInst.id);
-    const instGrpIds = new Set(instGrps.map(g => g.id));
-    const instSubs = subjects.filter(s => s.institutionId === activeAlertInst.id);
-    const instAsgs = assignments.filter(a => instGrpIds.has(a.groupId));
-    const instTchs = allUsers.filter(
-      u => u.institutionId === activeAlertInst.id || u.institutionIds?.includes(activeAlertInst.id)
-    );
-
     const isTeacherRole = activeAlertUser.role === 'TEACHER';
     const isIndepInst =
       activeAlertInst.type === 'INDEPENDENT' ||
       activeAlertUser.institutionId === 'inst-indep-01' ||
       activeAlertInst.ownerTeacherId === activeAlertUser.id;
 
+    const instGrps = isIndepInst
+      ? groups
+      : groups.filter(g => g.institutionId === activeAlertInst.id);
+    const instGrpIds = new Set(instGrps.map(g => g.id));
+    const instSubs = subjects;
+    const instAsgs = assignments.filter(a => instGrpIds.has(a.groupId));
+    const instTchs = allUsers.filter(
+      u => u.institutionId === activeAlertInst.id || u.institutionIds?.includes(activeAlertInst.id)
+    );
+
     const scopedGroups = isTeacherRole
       ? isIndepInst
         ? instGrps.filter(
-            g =>
-              activeAlertInst.ownerTeacherId === activeAlertUser.id ||
-              !g.guideTeacherId ||
-              g.guideTeacherId === activeAlertUser.id ||
-              instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
-          )
+          g =>
+            g.institutionId === activeAlertInst.id ||
+            g.guideTeacherId === activeAlertUser.id ||
+            instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
+        )
         : instGrps.filter(
-            g => g.guideTeacherId === activeAlertUser.id || instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
-          )
+          g => g.guideTeacherId === activeAlertUser.id || instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
+        )
       : instGrps;
 
     const scopedGroupIds = new Set(scopedGroups.map(g => g.id));
@@ -408,10 +409,10 @@ export const App: React.FC = () => {
       ? isIndepInst
         ? instAsgs.filter(a => a.teacherId === activeAlertUser.id)
         : instAsgs.filter(
-            a =>
-              a.teacherId === activeAlertUser.id ||
-              scopedGroups.some(g => g.id === a.groupId && g.guideTeacherId === activeAlertUser.id)
-          )
+          a =>
+            a.teacherId === activeAlertUser.id ||
+            scopedGroups.some(g => g.id === a.groupId && g.guideTeacherId === activeAlertUser.id)
+        )
       : instAsgs;
 
     const rules = mergeAlertRules(activeAlertInst.alertRules, activeAlertInst.email || '');
@@ -973,13 +974,15 @@ export const App: React.FC = () => {
 
             const selectedAssignmentPendingAlertsCount =
               livePendingAlertsInfo.suggested.filter(
-                a => a.group.id === selectedAssignment.groupId && a.subject?.id === selectedAssignment.subjectId
+                a =>
+                  a.group.id === selectedAssignment.groupId &&
+                  (a.subject?.id === selectedAssignment.subjectId || (!a.subject && a.category === 'CONDUCT'))
               ).length +
               parentAlerts.filter(
                 a =>
                   a.institutionId === currentInstitution.id &&
                   a.groupId === selectedAssignment.groupId &&
-                  a.subjectId === selectedAssignment.subjectId &&
+                  (a.subjectId === selectedAssignment.subjectId || (!a.subjectId && a.category === 'CONDUCT')) &&
                   a.status === 'PENDING'
               ).length;
 
@@ -995,8 +998,10 @@ export const App: React.FC = () => {
             return (
               /* VISTA 2: Calificaciones Grupales / Workspace del Grupo */
               <GroupWorkspaceView
+                institutionId={currentInstitution.id}
                 institutionName={currentInstitution?.name || 'ALL-IN'}
                 institutionLogoUrl={currentInstitution?.logoUrl}
+                institutionAlertRules={currentInstitution?.alertRules}
                 currentUser={currentUser}
                 teachers={institutionTeachers}
                 userRole={currentUser.role}
@@ -1017,8 +1022,19 @@ export const App: React.FC = () => {
                 suggestedLessonsCount={effectiveSuggestedLessons}
                 assignmentPendingAlertsCount={selectedAssignmentPendingAlertsCount}
                 groupPendingAlertsCount={selectedGroupPendingAlertsCount}
+                totalInstitutionPendingAlertsCount={livePendingAlertsInfo.totalCount}
                 onOpenGroupAlerts={() => {
                   setAlertsInitialGroupId(selectedAssignment.groupId);
+                  handleSelectAssignment(null);
+                  if (currentUser.role === 'TEACHER') {
+                    setTeacherActiveTab('alerts');
+                  } else {
+                    setIsDeveloperPanelActive(false);
+                    setDirectorActiveTab('ALERTS');
+                  }
+                }}
+                onOpenAllAlerts={() => {
+                  setAlertsInitialGroupId('ALL');
                   handleSelectAssignment(null);
                   if (currentUser.role === 'TEACHER') {
                     setTeacherActiveTab('alerts');
