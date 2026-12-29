@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   UserCheck,
+  ArrowLeft,
   ArrowRight,
   TrendingUp,
   UserPlus,
@@ -3758,7 +3759,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
 
       {/* MODAL 4: VER Y GESTIONAR NÓMINA OFICIAL DE ESTUDIANTES */}
       {viewingGroup && (
-        <div style={{
+        <div className="modal-overlay" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -3770,42 +3771,39 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000,
-          padding: '20px'
-        }}>
-          <div className="glass-panel" style={{
+          padding: '16px'
+        }} onClick={() => setViewingGroup(null)}>
+          <div className="glass-panel modal-content" style={{
             background: 'var(--bg-main)',
             border: '1px solid var(--border-subtle)',
             borderRadius: '16px',
             width: '100%',
             maxWidth: '850px',
-            maxHeight: '88vh',
+            maxHeight: '92dvh',
             display: 'flex',
             flexDirection: 'column',
-            padding: '24px',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.3)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 700 }}>
-                    {viewingGroup.groupName || `${unitSingular} ${viewingGroup.sectionCode}`}
-                  </span>
-                  {viewingGroup.specialty && (
-                    <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}>
-                      {viewingGroup.specialty}
-                    </span>
-                  )}
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
-                    Nómina Oficial de Estudiantes
-                  </h3>
-                </div>
-                <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '6px 0 0 0', lineHeight: 1.4 }}>
-                  Los estudiantes de esta sección <strong>se reflejan automáticamente en todas las materias</strong> asignadas a este grupo. Los docentes no necesitan registrarlos por separado.
-                </p>
+            padding: '18px',
+            boxShadow: '0 20px 40px rgba(0,0,0,0.3)',
+            overflow: 'hidden'
+          }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setViewingGroup(null)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, flexShrink: 0 }}
+                >
+                  <ArrowLeft size={15} />
+                  <span>Volver</span>
+                </button>
+                <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 700 }}>
+                  {viewingGroup.groupName || `${unitSingular} ${viewingGroup.sectionCode}`}
+                </span>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>
+                  Nómina de Estudiantes
+                </h3>
               </div>
-              <button onClick={() => setViewingGroup(null)} className="btn btn-ghost btn-sm" style={{ padding: '4px' }}>
-                <X size={18} />
-              </button>
             </div>
 
             {/* Barra de Acciones de la Nómina */}
@@ -3847,8 +3845,62 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
               </div>
             </div>
 
-            {/* Tabla de Nómina */}
-            <div style={{ overflowY: 'auto', flex: 1, border: '1px solid var(--border-subtle)', borderRadius: '10px' }}>
+            {/* Vista Tarjetas en Móvil + Tabla en Escritorio */}
+            <div className="students-mobile-cards" style={{ overflowY: 'auto', flex: 1, WebkitOverflowScrolling: 'touch' }}>
+              {students.filter(s => s.groupId === viewingGroup.id).map((st, idx) => (
+                <div
+                  key={st.id}
+                  style={{
+                    padding: '12px',
+                    borderRadius: '14px',
+                    background: 'var(--bg-card-solid)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px'
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+                      <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.8rem' }}>{idx + 1}.</span>
+                      {st.firstLastName} {st.secondLastName} {st.firstName}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: '2px' }}>
+                      Cédula: {st.idNumber}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => setEditingStudent(st)}
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '6px', color: '#4f46e5' }}
+                      title="Editar estudiante"
+                    >
+                      <Edit3 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteStudent(st.id, `${st.firstLastName} ${st.secondLastName} ${st.firstName}`)}
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '6px', color: '#ef4444' }}
+                      title="Eliminar estudiante"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {students.filter(s => s.groupId === viewingGroup.id).length === 0 && (
+                <div style={{ textAlign: 'center', padding: '28px 14px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                  Aún no hay estudiantes registrados en esta sección.
+                </div>
+              )}
+            </div>
+
+            {/* Tabla de Nómina (Escritorio) */}
+            <div className="students-desktop-table" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1, border: '1px solid var(--border-subtle)', borderRadius: '10px' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-subtle)', position: 'sticky', top: 0, zIndex: 1 }}>

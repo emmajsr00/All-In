@@ -13,6 +13,7 @@ import {
   ChevronRight,
   TrendingUp,
   Award,
+  ArrowLeft,
   ArrowRight,
   Plus,
   PlusCircle,
@@ -2942,9 +2943,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* MODAL 4: Matrícula y Alumnos por Sección (Docente Independiente) */}
+      {/* MODAL 4: Matrícula y Alumnos por Sección */}
       {isManageStudentsOpen && (
-        <div style={{
+        <div className="modal-overlay" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -2957,74 +2958,78 @@ export const Dashboard: React.FC<DashboardProps> = ({
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000,
-          padding: '20px'
+          padding: '16px'
         }} onClick={() => setIsManageStudentsOpen(false)}>
-          <div className="glass-panel" style={{
+          <div className="glass-panel modal-content" style={{
             background: 'var(--bg-main)',
             border: '1px solid var(--border-subtle)',
             borderRadius: '18px',
             width: '100%',
             maxWidth: '1100px',
-            maxHeight: '92vh',
+            maxHeight: '92dvh',
             display: 'flex',
             flexDirection: 'column',
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
             overflow: 'hidden'
           }} onClick={e => e.stopPropagation()}>
-            {/* Header */}
+            {/* Header con botón lindo de Volver */}
             <div style={{
-              padding: '20px 24px',
+              padding: '14px 18px',
               borderBottom: '1px solid var(--border-subtle)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
               background: 'var(--bg-surface)'
             }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '10px',
-                    background: 'rgba(16, 185, 129, 0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    <Users size={22} color="#10b981" />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
-                      Alumnos por Sección y Gestión de Matrícula
-                    </h3>
-                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>
-                      Administra tus grupos a cargo, matricula alumnos con cédula TSE o listas Excel y visualiza las asignaturas impartidas.
-                    </p>
-                  </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                <button
+                  type="button"
+                  onClick={() => setIsManageStudentsOpen(false)}
+                  className="btn btn-secondary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700, flexShrink: 0 }}
+                >
+                  <ArrowLeft size={15} />
+                  <span>Volver</span>
+                </button>
+                <div style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  background: 'rgba(16, 185, 129, 0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}>
+                  <Users size={20} color="#10b981" />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ fontSize: '1.08rem', fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
+                    Estudiantes por Sección
+                  </h3>
+                  <p className="header-hide-mobile" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                    Administra tus grupos a cargo, matricula alumnos con cédula TSE o listas Excel.
+                  </p>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                 <button
+                  type="button"
                   onClick={() => { setGroupError(null); setIsAddGroupOpen(true); }}
                   className="btn btn-secondary btn-sm"
-                  style={{ fontWeight: 600 }}
+                  style={{ fontWeight: 700 }}
                 >
                   <FolderPlus size={15} color="#4f46e5" />
-                  + Nueva Sección
-                </button>
-                <button
-                  onClick={() => setIsManageStudentsOpen(false)}
-                  className="btn btn-ghost btn-sm"
-                  style={{ padding: '6px', borderRadius: '8px' }}
-                >
-                  <X size={18} />
+                  <span>+ Sección</span>
                 </button>
               </div>
             </div>
 
             {/* Modal Body: Scrollable */}
-            <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px', flex: 1 }}>
+            <div style={{ padding: '16px', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1 }}>
 
               {/* Selector de Sección y pestañas rápidas */}
               <div style={{
@@ -3396,71 +3401,131 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <div style={{
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      maxHeight: '420px',
-                      overflowY: 'auto'
-                    }}>
-                      <table className="table" style={{ width: '100%', fontSize: '0.88rem' }}>
-                        <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-surface)', zIndex: 1 }}>
-                          <tr>
-                            <th style={{ width: '45px' }}>#</th>
-                            <th style={{ minWidth: '130px' }}>Cédula / Identificación</th>
-                            <th>Primer Apellido</th>
-                            <th>Segundo Apellido</th>
-                            <th>Nombre Completo</th>
-                            <th style={{ minWidth: '140px' }}>Adecuación</th>
-                            <th>Contacto Encargado</th>
-                            <th style={{ textAlign: 'right', width: '80px' }}>Acción</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredManagingGroupStudents.map((st, idx) => (
-                            <tr key={st.id}>
-                              <td style={{ color: 'var(--text-muted)' }}>{idx + 1}</td>
-                              <td style={{ fontWeight: 700, fontFamily: 'monospace', letterSpacing: '0.02em' }}>
-                                {st.idNumber}
-                              </td>
-                              <td style={{ fontWeight: 600 }}>{st.firstLastName}</td>
-                              <td>{st.secondLastName || '-'}</td>
-                              <td style={{ fontWeight: 600 }}>{st.firstName}</td>
-                              <td>
+                    <>
+                      {/* Vista Tarjetas en Móvil (estilo Asistencia, 100% legible sin cortar columnas) */}
+                      <div className="students-mobile-cards">
+                        {filteredManagingGroupStudents.map((st, idx) => (
+                          <div
+                            key={st.id}
+                            style={{
+                              padding: '12px',
+                              borderRadius: '14px',
+                              background: 'var(--bg-card-solid)',
+                              border: '1px solid var(--border-subtle)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px',
+                              boxShadow: 'var(--shadow-sm)'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-main)', lineHeight: 1.25 }}>
+                                  <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.8rem' }}>{idx + 1}.</span>
+                                  {st.firstLastName} {st.secondLastName || ''} {st.firstName}
+                                </div>
+                                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: '3px' }}>
+                                  Cédula: <strong style={{ color: 'var(--text-main)' }}>{st.idNumber}</strong>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteStudent(st)}
+                                className="btn btn-ghost btn-sm"
+                                title="Desmatricular alumno de esta sección"
+                                style={{ padding: '6px 8px', color: '#ef4444', flexShrink: 0 }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', paddingTop: '6px', borderTop: '1px dashed var(--border-subtle)' }}>
+                              <div>
                                 {st.accommodation === 'ACCESS' ? (
-                                  <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#2563eb', fontSize: '0.75rem' }}>
-                                    Acceso
-                                  </span>
+                                  <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#2563eb' }}>Adec. Acceso</span>
                                 ) : st.accommodation === 'NON_SIGNIFICANT' ? (
-                                  <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#d97706', fontSize: '0.75rem' }}>
-                                    No Significativa
-                                  </span>
+                                  <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#d97706' }}>No Significativa</span>
                                 ) : st.accommodation === 'SIGNIFICANT' ? (
-                                  <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#dc2626', fontSize: '0.75rem' }}>
-                                    Significativa
-                                  </span>
+                                  <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#dc2626' }}>Significativa</span>
                                 ) : (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>Ordinaria</span>
+                                  <span className="badge" style={{ background: 'var(--bg-surface)', color: 'var(--text-muted)' }}>Ordinaria</span>
                                 )}
-                              </td>
-                              <td style={{ fontSize: '0.82rem', color: st.parentContact ? 'var(--text-main)' : 'var(--text-muted)' }}>
-                                {st.parentContact || 'No especificado'}
-                              </td>
-                              <td style={{ textAlign: 'right' }}>
-                                <button
-                                  onClick={() => handleDeleteStudent(st)}
-                                  className="btn btn-ghost btn-sm"
-                                  title="Desmatricular alumno de esta sección"
-                                  style={{ padding: '4px 8px', color: '#ef4444' }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </td>
+                              </div>
+                              <div style={{ fontSize: '0.76rem', color: st.parentContact ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                                {st.parentContact ? `📞 ${st.parentContact}` : 'Sin teléfono registrado'}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Vista Tabla en Escritorio */}
+                      <div className="students-desktop-table" style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: '12px',
+                        overflowX: 'auto',
+                        maxHeight: '420px',
+                        overflowY: 'auto'
+                      }}>
+                        <table className="table" style={{ width: '100%', fontSize: '0.88rem' }}>
+                          <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-surface)', zIndex: 1 }}>
+                            <tr>
+                              <th style={{ width: '45px' }}>#</th>
+                              <th style={{ minWidth: '130px' }}>Cédula / Identificación</th>
+                              <th>Primer Apellido</th>
+                              <th>Segundo Apellido</th>
+                              <th>Nombre Completo</th>
+                              <th style={{ minWidth: '140px' }}>Adecuación</th>
+                              <th>Contacto Encargado</th>
+                              <th style={{ textAlign: 'right', width: '80px' }}>Acción</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody>
+                            {filteredManagingGroupStudents.map((st, idx) => (
+                              <tr key={st.id}>
+                                <td style={{ color: 'var(--text-muted)' }}>{idx + 1}</td>
+                                <td style={{ fontWeight: 700, fontFamily: 'monospace', letterSpacing: '0.02em' }}>
+                                  {st.idNumber}
+                                </td>
+                                <td style={{ fontWeight: 600 }}>{st.firstLastName}</td>
+                                <td>{st.secondLastName || '-'}</td>
+                                <td style={{ fontWeight: 600 }}>{st.firstName}</td>
+                                <td>
+                                  {st.accommodation === 'ACCESS' ? (
+                                    <span className="badge" style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#2563eb', fontSize: '0.75rem' }}>
+                                      Acceso
+                                    </span>
+                                  ) : st.accommodation === 'NON_SIGNIFICANT' ? (
+                                    <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#d97706', fontSize: '0.75rem' }}>
+                                      No Significativa
+                                    </span>
+                                  ) : st.accommodation === 'SIGNIFICANT' ? (
+                                    <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#dc2626', fontSize: '0.75rem' }}>
+                                      Significativa
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>Ordinaria</span>
+                                  )}
+                                </td>
+                                <td style={{ fontSize: '0.82rem', color: st.parentContact ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                                  {st.parentContact || 'No especificado'}
+                                </td>
+                                <td style={{ textAlign: 'right' }}>
+                                  <button
+                                    onClick={() => handleDeleteStudent(st)}
+                                    className="btn btn-ghost btn-sm"
+                                    title="Desmatricular alumno de esta sección"
+                                    style={{ padding: '4px 8px', color: '#ef4444' }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
                 </>
               )}

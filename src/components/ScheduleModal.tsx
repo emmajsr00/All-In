@@ -427,18 +427,19 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       }}>
         {/* Encabezado Superior */}
         <div style={{
-          padding: '16px 24px',
+          padding: '14px 18px',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '16px',
+          flexWrap: 'wrap',
+          gap: '12px',
           background: 'var(--bg-surface)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
             <div style={{
-              width: '42px',
-              height: '42px',
+              width: '40px',
+              height: '40px',
               borderRadius: '12px',
               background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
               display: 'flex',
@@ -448,14 +449,14 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
               boxShadow: '0 4px 12px rgba(79, 70, 229, 0.3)',
               flexShrink: 0
             }}>
-              <Clock size={22} />
+              <Clock size={20} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h2 style={{ fontSize: '1.18rem', fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
+                <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, lineHeight: 1.2 }}>
                   Horario Semanal • {institution.name}
                 </h2>
-                <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 800 }}>
+                <span className="badge" style={{ background: '#4f46e5', color: 'white', fontWeight: 800, justifyContent: 'center', textAlign: 'center' }}>
                   {mySchedules.length} lecciones programadas
                 </span>
                 {!canEditSchedule && (
@@ -465,16 +466,18 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
                       background: 'rgba(245, 158, 11, 0.16)',
                       color: '#d97706',
                       border: '1px solid rgba(245, 158, 11, 0.35)',
-                      fontWeight: 800
+                      fontWeight: 800,
+                      justifyContent: 'center',
+                      textAlign: 'center'
                     }}
                     title="El horario institucional solo puede ser modificado por la Dirección"
                   >
-                    <Lock size={12} />
+                    <Lock size={12} style={{ flexShrink: 0 }} />
                     <span>Asignado por Dirección (Solo Lectura)</span>
                   </span>
                 )}
               </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '3px 0 0 0' }}>
                 {canEditSchedule
                   ? 'Arrastra o haz clic en tus secciones y materias hacia cualquier hora de la matriz, o configura las horas de tu colegio.'
                   : 'Horario oficial asignado por la Dirección. Haz clic en "Eval" en cualquier clase para ir directo a calificar.'}
@@ -482,7 +485,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}>
             <button
               type="button"
               onClick={() => setMergeConsecutive(prev => !prev)}

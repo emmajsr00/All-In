@@ -1959,7 +1959,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   fontFamily: 'inherit',
                   textAlign: 'left',
                   flexShrink: 0,
-                  whiteSpace: 'nowrap'
+                  gap: '6px'
                 }}
                 onMouseEnter={(e) => {
                   if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
@@ -1968,9 +1968,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   if (activeTab !== item.id) e.currentTarget.style.backgroundColor = 'transparent';
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {item.icon}
-                  <span>{item.label}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0, flex: 1 }}>
+                  <span style={{ flexShrink: 0, display: 'inline-flex' }}>{item.icon}</span>
+                  <span style={{ lineHeight: 1.25 }}>{item.label}</span>
                 </div>
 
                 {item.badge && (
@@ -3941,7 +3941,6 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       cotidianoSessionsToDisplay.find(s => s.id === selectedQuickCotSessionId) ||
                       todayCotSession ||
                       cotidianoSessionsToDisplay[cotidianoSessionsToDisplay.length - 1];
-                    const activeInd = indicators.find(i => i.id === activeCotSession.indicatorId);
                     const cotLevels = [
                       { level: 3 as const, label: '3', desc: 'Avanzado', bg: 'rgba(16, 185, 129, 0.16)', text: '#16a34a', border: '#16a34a' },
                       { level: 2 as const, label: '2', desc: 'Interm.', bg: 'rgba(245, 158, 11, 0.16)', text: '#d97706', border: '#d97706' },
@@ -4001,12 +4000,6 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             ))}
                           </select>
                         </div>
-
-                        {activeInd && (
-                          <div style={{ padding: '8px 12px', borderRadius: '10px', background: 'rgba(6, 182, 212, 0.1)', border: '1px solid rgba(6, 182, 212, 0.25)', fontSize: '0.78rem' }}>
-                            <strong style={{ color: '#0891b2' }}>{activeInd.code}:</strong> {activeInd.description}
-                          </div>
-                        )}
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                           {cotidianoStudentsList.map((item, idx) => {
@@ -4180,28 +4173,19 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                         boxShadow: '4px 0 8px rgba(0,0,0,0.06)'
                       }}>Ptos Obtenidos</th>
 
-                      {cotidianoSessionsToDisplay.map(sess => {
-                        const ind = indicators.find(i => i.id === sess.indicatorId);
-
-                        return (
-                          <th key={sess.id} style={{
-                            padding: '8px 12px',
-                            textAlign: 'center',
-                            borderLeft: '1px solid var(--border-subtle)',
-                            minWidth: '140px',
-                            background: 'var(--bg-card)',
-                            borderBottom: '2px solid var(--border-subtle)'
-                          }}>
-                            <div style={{ fontWeight: 800, color: '#4f46e5' }}>{formatDateDMY(sess.date)}</div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{sess.lessonsCount} Lecciones</div>
-                            {ind && (
-                              <div className="badge" style={{ background: 'rgba(6, 182, 212, 0.15)', color: '#0891b2', fontSize: '0.68rem', marginTop: '4px' }} title={ind.description}>
-                                {ind.code} ({ind.skillArea || 'Indicador'})
-                              </div>
-                            )}
-                          </th>
-                        );
-                      })}
+                      {cotidianoSessionsToDisplay.map(sess => (
+                        <th key={sess.id} style={{
+                          padding: '8px 12px',
+                          textAlign: 'center',
+                          borderLeft: '1px solid var(--border-subtle)',
+                          minWidth: '140px',
+                          background: 'var(--bg-card)',
+                          borderBottom: '2px solid var(--border-subtle)'
+                        }}>
+                          <div style={{ fontWeight: 800, color: '#4f46e5' }}>{formatDateDMY(sess.date)}</div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{sess.lessonsCount} Lecciones</div>
+                        </th>
+                      ))}
 
                       {cotidianoSessionsToDisplay.length === 0 && (
                         <th style={{ padding: '16px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', borderBottom: '2px solid var(--border-subtle)' }}>

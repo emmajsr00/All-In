@@ -209,16 +209,21 @@ body {
   border-color: var(--border-focus);
 }
 
-/* Badge styling */
+/* Badge styling — siempre centrado y proporcionado */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: var(--radius-full);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 /* Custom scrollbars */
@@ -247,7 +252,9 @@ body {
     margin: 8mm 10mm;
   }
 
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
     color-adjust: exact !important;
@@ -504,49 +511,65 @@ input[type="number"].clean-number {
    ANIMACIONES SUAVES DEL BANNER ESTUDIANTIL (ALL-IN)
    ======================================================== */
 @keyframes eduFloatSlow {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
+
   50% {
     transform: translate3d(6px, -12px, 0) rotate(5deg);
   }
 }
 
 @keyframes eduFloatSlowReverse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
+
   50% {
     transform: translate3d(-8px, 10px, 0) rotate(-6deg);
   }
 }
 
 @keyframes eduFloatMed {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(-4deg);
   }
+
   50% {
     transform: translate3d(10px, -9px, 0) rotate(6deg);
   }
 }
 
 @keyframes eduFloatDrift {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0);
   }
+
   33% {
     transform: translate3d(10px, -7px, 0);
   }
+
   66% {
     transform: translate3d(-6px, 6px, 0);
   }
 }
 
 @keyframes eduAuroraPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 0.85;
   }
+
   50% {
     transform: translate3d(-16px, 12px, 0) scale(1.1);
     opacity: 1;
@@ -554,10 +577,13 @@ input[type="number"].clean-number {
 }
 
 @keyframes eduTwinkle {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: scale(0.85) rotate(0deg);
     opacity: 0.2;
   }
+
   50% {
     transform: scale(1.2) rotate(20deg);
     opacity: 0.55;
@@ -615,6 +641,7 @@ input[type="number"].clean-number {
     opacity: 0;
     transform: translate3d(24px, -6px, 0) scale(0.96);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
@@ -625,6 +652,7 @@ input[type="number"].clean-number {
   from {
     transform: scaleX(1);
   }
+
   to {
     transform: scaleX(0);
   }
@@ -635,6 +663,7 @@ input[type="number"].clean-number {
     opacity: 0;
     transform: scale(0.94) translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -654,13 +683,15 @@ body {
   -webkit-tap-highlight-color: rgba(79, 70, 229, 0.14);
 }
 
-h1, h2, h3 {
+h1,
+h2,
+h3 {
   text-wrap: balance;
 }
 
 .workspace-main-grid {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 242px 1fr;
   gap: 16px;
   align-items: start;
 }
@@ -672,18 +703,29 @@ h1, h2, h3 {
   gap: 6px;
   position: sticky;
   top: 80px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .workspace-sidebar-tabs {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+}
+
+.workspace-nav-btn {
+  width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+  word-break: break-word;
 }
 
 @keyframes allinDrawerSlideIn {
   from {
     transform: translate3d(-100%, 0, 0);
   }
+
   to {
     transform: translate3d(0, 0, 0);
   }
@@ -730,6 +772,8 @@ h1, h2, h3 {
   }
 
   .workspace-nav-btn {
+    width: auto !important;
+    white-space: nowrap !important;
     padding: 8px 12px !important;
     font-size: 0.8rem !important;
   }
@@ -739,7 +783,7 @@ h1, h2, h3 {
     gap: 14px !important;
   }
 
-  .individual-dossier-grid > .glass-panel:first-child {
+  .individual-dossier-grid>.glass-panel:first-child {
     max-height: 220px !important;
   }
 
@@ -758,10 +802,44 @@ h1, h2, h3 {
   }
 }
 
-/* Teléfonos (<= 768px): cabecera compacta en una línea, safe-areas y modales cómodos */
+.students-mobile-cards {
+  display: none;
+}
+
+/* Teléfonos (<= 768px): cabecera sólida y nítida en iPhone, safe-areas y burbujas centradas */
 @media (max-width: 768px) {
+  .students-desktop-table {
+    display: none !important;
+  }
+
+  .students-mobile-cards {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+  }
   .app-header {
-    padding: max(8px, env(safe-area-inset-top, 8px)) 12px 8px 12px !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px 12px !important;
+    background-color: var(--bg-card-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    z-index: 60 !important;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.12) !important;
+  }
+
+  .badge {
+    font-size: 0.68rem !important;
+    padding: 4px 9px !important;
+    line-height: 1.25 !important;
+    white-space: normal !important;
+    text-align: center !important;
+    justify-content: center !important;
+  }
+
+  .hub-header {
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px 14px !important;
+    background-color: var(--bg-card-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .app-header-inner {
@@ -815,10 +893,6 @@ h1, h2, h3 {
     font-size: 0.74rem !important;
   }
 
-  .hub-header {
-    padding: max(10px, env(safe-area-inset-top, 10px)) 14px 10px 14px !important;
-  }
-
   .workspace-top-bar {
     padding: 12px 14px !important;
     gap: 10px !important;
@@ -861,6 +935,7 @@ h1, h2, h3 {
 
 /* Teléfonos compactos (<= 480px) */
 @media (max-width: 480px) {
+
   .header-hide-xs,
   .header-sync-label {
     display: none !important;
