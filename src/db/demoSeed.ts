@@ -34,7 +34,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       circuit: 'Circuito 07',
       regionalDirection: 'DRE Alajuela',
       phone: '2448-5100',
-      email: 'direccion@colegiosrt.ed.cr',
+      email: 'emmanueljsr00@gmail.com',
       address: 'San José, Costa Rica',
       alertRules: {
         absences: { enabled: true, minUnexcused: 2, alertOnEscape: true, minTardies: 3 },
@@ -47,7 +47,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
           whatsappEnabled: true,
           emailEnabled: true,
           countryCode: '506',
-          ccEmail: 'orientacion@colegiosrt.ed.cr'
+          ccEmail: 'emmanueljsr00@gmail.com'
         }
       },
       createdAt: nowIso
@@ -239,8 +239,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: s.enc,
       guardianRelation: s.rel,
       parentContact: s.tel,
-      guardianEmail: `encargado.${s.id}@demo.allin.cr`,
-      studentEmail: `${s.nom.split(' ')[0].toLowerCase()}.${s.ape1.toLowerCase()}@est.mep.go.cr`,
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE' as const
     })),
     {
@@ -254,8 +254,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Patricia Mora',
       guardianRelation: 'Madre',
       parentContact: '8711-0011',
-      guardianEmail: 'patricia.mora@demo.allin.cr',
-      studentEmail: 'camila.araya@est.mep.go.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     },
     {
@@ -269,8 +269,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Diego Cordero',
       guardianRelation: 'Padre',
       parentContact: '8711-0022',
-      guardianEmail: 'diego.cordero@demo.allin.cr',
-      studentEmail: 'sebastian.cordero@est.mep.go.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     },
     {
@@ -284,8 +284,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Gabriela Rojas',
       guardianRelation: 'Madre',
       parentContact: '8711-0033',
-      guardianEmail: 'gabriela.rojas@demo.allin.cr',
-      studentEmail: 'mariana.quesada@est.mep.go.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     },
     {
@@ -299,8 +299,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Elena Solano',
       guardianRelation: 'Madre',
       parentContact: '8820-3301',
-      guardianEmail: 'elena.solano@demo.allin.cr',
-      studentEmail: 'sofia.alvarado@demo.allin.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     },
     {
@@ -314,8 +314,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Andrés Castillo',
       guardianRelation: 'Padre',
       parentContact: '8820-3302',
-      guardianEmail: 'andres.castillo@demo.allin.cr',
-      studentEmail: 'matias.castillo@demo.allin.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     },
     {
@@ -329,8 +329,8 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       guardianName: 'Mónica Chinchilla',
       guardianRelation: 'Madre',
       parentContact: '8820-3303',
-      guardianEmail: 'monica.chinchilla@demo.allin.cr',
-      studentEmail: 'valeria.vargas@demo.allin.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
+      studentEmail: 'emmanueljsr00@gmail.com',
       status: 'ACTIVE'
     }
   ];
@@ -523,7 +523,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       createdByUserId: 'user-sofia',
       createdByName: 'Prof. Sofía Alejandra Campos M.',
       senderEmail: 'scampos@demo.allin.cr',
-      ccEmail: 'orientacion@colegiosrt.ed.cr',
+      ccEmail: 'emmanueljsr00@gmail.com',
       category: 'ABSENCE',
       priority: 'HIGH',
       status: 'SENT',
@@ -531,7 +531,7 @@ export async function seedDemoDataset(db: AllInDatabase): Promise<void> {
       message: 'Estimado(a) Marta Irola:\n\nLe informamos desde Colegio SRT que Danny Martínez Irola (Sección 12-1) registra 2 ausencias injustificadas recientes en English Oriented to Business & Customer Service. Agradecemos su comunicación y respaldo.\n\nAtentamente,\nProf. Sofía Alejandra Campos M.\nCorreo docente: scampos@demo.allin.cr',
       guardianName: 'Marta Irola',
       guardianContact: '8841-2209',
-      guardianEmail: 'encargado.std-09@demo.allin.cr',
+      guardianEmail: 'emmanueljsr00@gmail.com',
       sentVia: 'EMAIL',
       createdAt: nowIso,
       sentAt: nowIso
