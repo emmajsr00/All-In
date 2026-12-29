@@ -32,6 +32,7 @@ import { TeacherInstitutionHub } from './components/TeacherInstitutionHub';
 import { TeacherSidebar, TeacherTab } from './components/TeacherSidebar';
 import { AdminSidebar, DirectorTab, DeveloperTab } from './components/AdminSidebar';
 import { ChalkboardLogoutOverlay } from './components/ChalkboardLogoutOverlay';
+import { ChalkboardLoginOverlay } from './components/ChalkboardLoginOverlay';
 import { appConfirm } from './lib/uiNotify';
 
 export const App: React.FC = () => {
@@ -44,6 +45,7 @@ export const App: React.FC = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(() => {
     return localStorage.getItem('allin_auth_user_id');
   });
+  const [loginAnimUserName, setLoginAnimUserName] = useState<string | null>(null);
   const [logoutAnimUserName, setLogoutAnimUserName] = useState<string | null>(null);
   const [isDeveloperPanelActive, setIsDeveloperPanelActive] = useState<boolean>(() => {
     const saved = localStorage.getItem('allin_nav_dev_panel');
@@ -284,6 +286,15 @@ export const App: React.FC = () => {
     } else {
       setIsDeveloperPanelActive(false);
     }
+
+    // Mostrar animación escolar escribiendo "¡Bienvenido!" + nombre en la pizarra
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setLoginAnimUserName(user.name);
+    window.setTimeout(() => {
+      setLoginAnimUserName(null);
+    }, prefersReduced ? 220 : 1650);
   };
 
   const handleLogout = async () => {
@@ -435,6 +446,7 @@ export const App: React.FC = () => {
           isDarkMode={isDarkMode}
           onToggleTheme={toggleTheme}
         />
+        {loginAnimUserName !== null && <ChalkboardLoginOverlay userName={loginAnimUserName} />}
         {logoutAnimUserName !== null && <ChalkboardLogoutOverlay userName={logoutAnimUserName} />}
       </>
     );
@@ -973,7 +985,8 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Animación escolar "Borrando la pizarra" al cerrar sesión */}
+      {/* Animaciones escolares de pizarra al iniciar y cerrar sesión */}
+      {loginAnimUserName !== null && <ChalkboardLoginOverlay userName={loginAnimUserName} />}
       {logoutAnimUserName !== null && <ChalkboardLogoutOverlay userName={logoutAnimUserName} />}
     </div>
   );

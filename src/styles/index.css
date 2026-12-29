@@ -1112,10 +1112,110 @@ h3 {
 
 @media (prefers-reduced-motion: reduce) {
   .chalkboard-logout-overlay,
+  .chalkboard-login-overlay,
   .chalk-row-top,
   .chalk-row-bottom,
   .chalk-eraser-piece,
+  .chalk-write-top,
+  .chalk-write-bottom,
+  .chalk-stick-piece,
   .chalk-dust {
     animation: none !important;
+  }
+}
+
+/* ============================================================================
+   ANIMACIÓN DE INICIO DE SESIÓN: "ESCRIBIENDO BIENVENIDA EN LA PIZARRA"
+   ============================================================================ */
+.chalkboard-login-overlay {
+  animation: chalkboardLoginLife 1.65s ease-in-out forwards;
+}
+
+.chalk-write-top {
+  animation: chalkWriteTop 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+.chalk-write-bottom {
+  animation: chalkWriteBottom 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+.chalk-stick-piece {
+  animation: chalkStickWrite 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+}
+
+.chalk-write-dust-1 {
+  top: 52px;
+  left: 48%;
+  animation: chalkDustPuff 0.7s ease-out 0.25s forwards;
+}
+
+.chalk-write-dust-2 {
+  bottom: 52px;
+  left: 56%;
+  animation: chalkDustPuff 0.75s ease-out 0.85s forwards;
+}
+
+@keyframes chalkboardLoginLife {
+  0% {
+    opacity: 0;
+  }
+  12%, 86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes chalkWriteTop {
+  0%, 6% {
+    clip-path: inset(0 100% 0 0);
+  }
+  44%, 100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes chalkWriteBottom {
+  0%, 48% {
+    clip-path: inset(0 100% 0 0);
+  }
+  86%, 100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes chalkStickWrite {
+  0% {
+    transform: translate3d(24px, 42px, 0) rotate(-32deg);
+    opacity: 0;
+  }
+  7% {
+    transform: translate3d(42px, 42px, 0) rotate(-30deg);
+    opacity: 1;
+  }
+  25% {
+    transform: translate3d(calc(min(92vw, 560px) * 0.45), 36px, 0) rotate(-26deg);
+    opacity: 1;
+  }
+  44% {
+    transform: translate3d(calc(min(92vw, 560px) - 96px), 44px, 0) rotate(-32deg);
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(36px, 122px, 0) rotate(-30deg);
+    opacity: 1;
+  }
+  68% {
+    transform: translate3d(calc(min(92vw, 560px) * 0.48), 116px, 0) rotate(-25deg);
+    opacity: 1;
+  }
+  86% {
+    transform: translate3d(calc(min(92vw, 560px) - 92px), 124px, 0) rotate(-32deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(min(92vw, 560px) - 70px), 132px, 0) rotate(-18deg);
+    opacity: 0;
   }
 }
