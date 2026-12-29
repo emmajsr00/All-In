@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
+import { IS_DEMO_MODE } from '../lib/appMode';
 import { attachSupabaseSyncHooks, pullAllFromSupabase } from '../lib/supabaseSync';
 import { attachAuditQueueDatabase, flushPendingAuditLogs } from '../lib/auditLogger';
+import { seedDemoDataset } from './demoSeed';
 import type {
   Institution,
   User,
@@ -45,8 +47,8 @@ export class AllInDatabase extends Dexie {
   offlineAuditQueue!: Table<AuditLogEntry, string>;
 
   constructor() {
-    // Base limpia de producción (sin datos de demostración)
-    super('AllInProductionDB_v1');
+    // Bases completamente separadas: AllInDemoDB_v1 (Demo) vs AllInProductionDB_v1 (Producción)
+    super(IS_DEMO_MODE ? 'AllInDemoDB_v1' : 'AllInProductionDB_v1');
     this.version(1).stores({
       institutions: 'id, code, type',
       users: 'id, email, role, institutionId',
@@ -88,7 +90,15 @@ let hasBootstrappedCloud = false;
  * el primer inicio de sesión y configuración real del sistema.
  */
 export async function seedDatabaseIfEmpty() {
-  // Limpieza única de la antigua base de pruebas y sesión previa demo
+  if (IS_DEMO_MODE) {
+    const instCount = await db.institutions.count();
+    if (instCount === 0) {
+      await seedDemoDataset(db);
+    }
+    return;
+  }
+
+  // Limpieza única de la antigua base de pruebas y sesión previa demo (solo producción)
   if (typeof window !== 'undefined' && !localStorage.getItem(CLEAN_BOOT_FLAG)) {
     try {
       await Dexie.delete('EduGradeProDB_v3');
@@ -150,9 +160,27 @@ export async function resetLocalDatabase() {
     db.portfolioGrades.clear(),
     db.schedules.clear(),
     db.conductIncidents.clear(),
-    db.parentAlerts.clear()
+    db.parentAlerts.clear(),
+    db.offlineSyncQueue.clear(),
+    db.offlineAuditQueue.clear()
   ]);
   await seedDatabaseIfEmpty();
+}
+
+/**
+ * Reinicia el entorno DEMO a sus datos iniciales realistas (solo disponible en MODO DEMO).
+ */
+export async function resetDemoDatabase(): Promise<void> {
+  if (!IS_DEMO_MODE) return;
+  await resetLocalDatabase();
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('allin_auth_user_id');
+    localStorage.removeItem('allin_teacher_active_inst_id');
+    sessionStorage.removeItem('allin_teacher_active_inst_id');
+    localStorage.removeItem('allin_nav_assignment_id');
+    localStorage.removeItem('allin_nav_dev_inst_id');
+    window.location.reload();
+  }
 }
 
 // Exportar copia de seguridad completa en JSON

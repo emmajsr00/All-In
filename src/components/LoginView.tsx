@@ -8,11 +8,16 @@ import {
   AlertCircle,
   Sun,
   Moon,
-  Smartphone
+  Smartphone,
+  Sparkles,
+  Building2,
+  UserCheck,
+  GraduationCap
 } from 'lucide-react';
 import type { User } from '../types';
 import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
 import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
+import { IS_DEMO_MODE } from '../lib/appMode';
 
 interface LoginViewProps {
   allUsers: User[];
@@ -74,6 +79,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
       setLoading(false);
       onLogin(user);
     }, 200);
+  };
+
+  const handleQuickDemoLogin = (quickEmail: string, quickPass: string) => {
+    if (!IS_DEMO_MODE) return;
+    setEmail(quickEmail);
+    setPassword(quickPass);
+    setError(null);
+    const user = allUsers.find(u => u.email.trim().toLowerCase() === quickEmail.toLowerCase());
+    if (user) {
+      onLogin(user);
+    }
   };
 
   return (
@@ -176,6 +192,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
           }}>
             Sistema Integral de Evaluación y Registro Docente
           </p>
+
+          {IS_DEMO_MODE && (
+            <div style={{
+              marginTop: '10px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '4px 12px',
+              borderRadius: '999px',
+              background: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.4)',
+              color: '#d97706',
+              fontSize: '0.74rem',
+              fontWeight: 800,
+              letterSpacing: '0.03em'
+            }}>
+              <Sparkles size={13} />
+              <span>ENTORNO DE DEMOSTRACIÓN INTERACTIVO</span>
+            </div>
+          )}
         </div>
 
         {/* Alerta de Error */}
@@ -334,6 +370,130 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
         </form>
 
+        {/* Accesos Rápidos (ÚNICAMENTE visibles cuando VITE_APP_MODE=demo) */}
+        {IS_DEMO_MODE && (
+          <>
+            <div style={{
+              margin: '22px 0 14px 0',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px'
+            }}>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border-subtle)' }}></div>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Accesos Rápidos Demo
+              </span>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border-subtle)' }}></div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => handleQuickDemoLogin('director.ctppoas@mep.go.cr', '123')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(79, 70, 229, 0.28)',
+                  background: 'rgba(79, 70, 229, 0.08)',
+                  color: 'var(--text-main)',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Building2 size={16} color="#4f46e5" />
+                  <div style={{ textAlign: 'left' }}>
+                    <div style={{ fontWeight: 800 }}>Director Institucional</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Lic. Carlos Méndez • CTP San Rafael de Poás</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#4f46e5' }}>Entrar →</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickDemoLogin('hrodriguez@mep.go.cr', '123')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(16, 185, 129, 0.28)',
+                  background: 'rgba(16, 185, 129, 0.08)',
+                  color: 'var(--text-main)',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <UserCheck size={16} color="#059669" />
+                  <div style={{ textAlign: 'left' }}>
+                    <div style={{ fontWeight: 800 }}>Docente Institucional</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Hellen Rodríguez • Secciones 12-1 y 11-2</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#059669' }}>Entrar →</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickDemoLogin('marcos.tutor@gmail.com', '123')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(14, 165, 233, 0.3)',
+                  background: 'rgba(14, 165, 233, 0.08)',
+                  color: 'var(--text-main)',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <GraduationCap size={16} color="#0284c7" />
+                  <div style={{ textAlign: 'left' }}>
+                    <div style={{ fontWeight: 800 }}>Docente Independiente</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Prof. Marcos Varela • Tutoría Particular</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#0284c7' }}>Entrar →</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickDemoLogin('admin@allin.com', 'admin')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(124, 58, 237, 0.3)',
+                  background: 'rgba(124, 58, 237, 0.08)',
+                  color: 'var(--text-main)',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Sparkles size={16} color="#7c3aed" />
+                  <div style={{ textAlign: 'left' }}>
+                    <div style={{ fontWeight: 800 }}>Panel Desarrollador (Demo)</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>admin@allin.com • Control multi-institución</div>
+                  </div>
+                </div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#7c3aed' }}>Entrar →</span>
+              </button>
+            </div>
+          </>
+        )}
+
         {/* Nota informativa */}
         <div style={{
           marginTop: '24px',
@@ -343,7 +503,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
           fontSize: '0.74rem',
           color: 'var(--text-muted)'
         }}>
-          <span>🔒 Acceso seguro • ALL-IN Plataforma de Gestión Educativa</span>
+          <span>
+            {IS_DEMO_MODE
+              ? '🧪 Datos de demostración aislados en tu navegador (no afectan producción).'
+              : '🔒 Acceso seguro • ALL-IN Plataforma de Gestión Educativa'}
+          </span>
         </div>
       </div>
     </div>

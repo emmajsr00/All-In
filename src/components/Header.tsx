@@ -38,9 +38,10 @@ import {
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { User, Institution } from '../types';
-import { db, exportDatabaseBackup, importDatabaseBackup } from '../db';
+import { db, exportDatabaseBackup, importDatabaseBackup, resetDemoDatabase } from '../db';
 import { subscribeSyncStatus, syncNowWithCloud, type SyncStatusSnapshot } from '../lib/supabaseSync';
 import { subscribePwaInstall, triggerPwaInstall, type BeforeInstallPromptEvent } from '../lib/pwaInstall';
+import { IS_DEMO_MODE } from '../lib/appMode';
 
 interface HeaderProps {
   currentUser: User;
@@ -512,6 +513,44 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right side controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          {/* Indicador y reinicio rápido EXCLUSIVO de Modo Demo */}
+          {IS_DEMO_MODE && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                className="badge"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  color: '#d97706',
+                  border: '1px solid rgba(245, 158, 11, 0.4)',
+                  fontWeight: 800,
+                  fontSize: '0.74rem',
+                  padding: '4px 10px'
+                }}
+                title="Entorno de demostración aislado en tu navegador"
+              >
+                🧪 MODO DEMO
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('¿Reiniciar los datos de la Demo a su estado inicial?')) {
+                    void resetDemoDatabase();
+                  }
+                }}
+                className="btn btn-sm btn-secondary"
+                style={{
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  padding: '4px 9px',
+                  borderRadius: '8px'
+                }}
+                title="Restaurar datos de ejemplo de la Demo"
+              >
+                ↺ Reiniciar Demo
+              </button>
+            </div>
+          )}
+
           {/* Dynamic Offline/Online + 1-Click Bidirectional Cloud Sync badge */}
           <button
             type="button"
