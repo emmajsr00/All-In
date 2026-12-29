@@ -48,6 +48,7 @@ interface BatchBulletinsModalProps {
   allProjectGrades: ProjectGrade[];
   allPortfolioGrades: PortfolioGrade[];
   teachers?: User[];
+  initialPeriod?: 'I_PERIODO' | 'II_PERIODO' | 'ANUAL';
   onClose: () => void;
 }
 
@@ -68,11 +69,13 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
   allProjectGrades,
   allPortfolioGrades,
   teachers = [],
+  initialPeriod = 'I_PERIODO',
   onClose
 }) => {
-  const [period, setPeriod] = useState<'I_PERIODO' | 'II_PERIODO' | 'ANUAL'>('I_PERIODO');
+  const [period, setPeriod] = useState<'I_PERIODO' | 'II_PERIODO' | 'ANUAL'>(initialPeriod);
   const [reportScope, setReportScope] = useState<'CURRENT_SUBJECT' | 'ALL_SUBJECTS'>(subject ? 'CURRENT_SUBJECT' : 'ALL_SUBJECTS');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(students.map(s => s.id));
+  const [showStudentPicker, setShowStudentPicker] = useState(false);
 
   const effectiveLogo = institutionLogoUrl || DEMO_LOGO_BASE64;
 
@@ -175,12 +178,15 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
   };
 
   const handleDownloadPDF = async () => {
-    if (!batchContainerRef.current) return;
+    if (!batchContainerRef.current || activeStudents.length === 0) return;
     setIsExporting(true);
     setExportProgress('');
     try {
       const scopeLabel = reportScope === 'CURRENT_SUBJECT' && subject ? subject.name.replace(/\s+/g, '_') : 'General';
-      const filename = `Boletines_${group.sectionCode}_${scopeLabel}_${period}.pdf`;
+      const singleLabel = activeStudents.length === 1
+        ? `_${activeStudents[0].firstLastName}_${activeStudents[0].firstName}`.replace(/\s+/g, '_')
+        : '';
+      const filename = `Boletin${activeStudents.length === 1 ? '' : 'es'}_${group.sectionCode}${singleLabel}_${scopeLabel}_${period}.pdf`;
 
       await downloadElementAsPDF(batchContainerRef.current, {
         filename,
@@ -294,7 +300,7 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadPDF}
-              disabled={isExporting}
+              disabled={isExporting || activeStudents.length === 0}
               className="btn btn-primary"
               style={{
                 display: 'flex',
@@ -306,14 +312,20 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
                 padding: '8px 16px',
                 borderRadius: '8px',
                 fontWeight: 700,
-                cursor: isExporting ? 'not-allowed' : 'pointer',
+                cursor: isExporting || activeStudents.length === 0 ? 'not-allowed' : 'pointer',
                 boxShadow: '0 2px 8px rgba(16, 185, 129, 0.35)',
-                opacity: isExporting ? 0.85 : 1
+                opacity: isExporting || activeStudents.length === 0 ? 0.65 : 1
               }}
-              title="Descargar todos los boletines como un único archivo PDF sin cortes"
+              title="Descargar los boletines seleccionados en PDF"
             >
               {isExporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-              <span>{isExporting ? `Generando PDF ${exportProgress}` : `Descargar ${activeStudents.length} Boletines`}</span>
+              <span>
+                {isExporting
+                  ? `Generando PDF ${exportProgress}`
+                  : activeStudents.length === 1
+                  ? 'Descargar 1 Boletín'
+                  : `Descargar ${activeStudents.length} Boletines`}
+              </span>
             </button>
 
             {/* Botón de Imprimir en Navegador */}
@@ -356,27 +368,119 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
           </div>
         </div>
 
-        {/* Barra de Filtro de Selección de Estudiantes (NO SE IMPRIME) */}
+        {/* Barra de Filtro de Selección de Estudiantes: 1 solo, varios o todos (NO SE IMPRIME) */}
         <div className="no-print" style={{
           padding: '10px 20px',
           background: 'var(--bg-main)',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: '10px',
           fontSize: '0.82rem'
         }}>
-          <div>
-            <span>Seleccionados: <strong>{selectedStudentIds.length}</strong> de <strong>{students.length}</strong> estudiantes</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>Estudiante(s):</span>
+              <select
+                value={
+                  selectedStudentIds.length === students.length
+                    ? 'ALL'
+                    : selectedStudentIds.length === 1
+                    ? selectedStudentIds[0]
+                    : 'CUSTOM'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'ALL') {
+                    setSelectedStudentIds(students.map(s => s.id));
+                  } else if (val !== 'CUSTOM') {
+                    setSelectedStudentIds([val]);
+                  }
+                }}
+                className="input-field"
+                style={{ padding: '6px 10px', fontSize: '0.82rem', fontWeight: 700, minWidth: '250px' }}
+                title="Elegí un solo estudiante o todos los de la sección"
+              >
+                <option value="ALL">👥 Todos los estudiantes ({students.length})</option>
+                {selectedStudentIds.length !== students.length && selectedStudentIds.length !== 1 && (
+                  <option value="CUSTOM">✅ Selección personalizada ({selectedStudentIds.length})</option>
+                )}
+                {students.map((st, idx) => (
+                  <option key={st.id} value={st.id}>
+                    {idx + 1}. {st.firstLastName} {st.secondLastName} {st.firstName}
+                  </option>
+                ))}
+              </select>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Mostrando <strong>{selectedStudentIds.length}</strong> de <strong>{students.length}</strong>
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setShowStudentPicker(prev => !prev)}
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.75rem', padding: '5px 10px', fontWeight: 700 }}
+              >
+                <Users size={13} />
+                <span>{showStudentPicker ? 'Ocultar lista' : 'Elegir varios'}</span>
+                <ChevronDown size={13} style={{ transform: showStudentPicker ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.75rem', padding: '5px 10px' }}
+              >
+                {selectedStudentIds.length === students.length ? 'Deseleccionar Todos' : 'Seleccionar Todos'}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={toggleSelectAll}
-            className="btn btn-secondary btn-sm"
-            style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-          >
-            {selectedStudentIds.length === students.length ? 'Deseleccionar Todos' : 'Seleccionar Todos'}
-          </button>
+
+          {showStudentPicker && (
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '6px',
+              maxHeight: '130px',
+              overflowY: 'auto',
+              padding: '8px 10px',
+              borderRadius: '10px',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)'
+            }}>
+              {students.map((st) => {
+                const checked = selectedStudentIds.includes(st.id);
+                return (
+                  <label
+                    key={st.id}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: '8px',
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: checked ? 'rgba(79, 70, 229, 0.14)' : 'var(--bg-card)',
+                      border: `1px solid ${checked ? '#4f46e5' : 'var(--border-subtle)'}`,
+                      color: checked ? '#4f46e5' : 'var(--text-muted)'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleStudent(st.id)}
+                      style={{ accentColor: '#4f46e5' }}
+                    />
+                    <span>{st.firstLastName} {st.secondLastName} {st.firstName}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Contenedor Imprimible */}
@@ -540,8 +644,8 @@ export const BatchBulletinsModal: React.FC<BatchBulletinsModalProps> = ({
 
                             let gradeP1 = 0;
                             let gradeP2 = 0;
-                            const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
-                            const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+                            const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0 || pgP1.length > 0 || pfgP1.length > 0;
+                            const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0 || pgP2.length > 0 || pfgP2.length > 0;
 
                             if (asgConfig) {
                               const calcP1 = computeMEPStudentGrades(st, asgConfig, sessP1, effectiveDetails, tgP1, egP1, pgP1, pfgP1);

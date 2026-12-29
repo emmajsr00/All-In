@@ -532,8 +532,8 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
 
                                   let g1 = 0;
                                   let g2 = 0;
-                                  const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
-                                  const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+                                  const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0 || pgP1.length > 0 || pfgP1.length > 0;
+                                  const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0 || pgP2.length > 0 || pfgP2.length > 0;
 
                                   if (asgConfig) {
                                     const c1 = computeMEPStudentGrades(st, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
@@ -562,28 +562,17 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                                 let condicionText = 'En Curso';
 
                                 if (grupalPeriodView === 'I_PERIODO') {
-                                  displayAverage = avgP1;
+                                  displayAverage = validGradesP1.length > 0 ? avgP1 : '-';
                                   isPassing = avgP1 >= 70;
-                                  condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
+                                  condicionText = validGradesP1.length > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                                 } else if (grupalPeriodView === 'II_PERIODO') {
-                                  if (isP1Only) {
-                                    displayAverage = '-';
-                                    condicionText = 'Pendiente';
-                                  } else {
-                                    displayAverage = avgP2;
-                                    isPassing = avgP2 >= 70;
-                                    condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
-                                  }
+                                  displayAverage = validGradesP2.length > 0 ? avgP2 : '-';
+                                  isPassing = avgP2 >= 70;
+                                  condicionText = validGradesP2.length > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'Pendiente';
                                 } else {
-                                  if (isAnnualClosed) {
-                                    displayAverage = avgAnual;
-                                    isPassing = avgAnual >= 70;
-                                    condicionText = isPassing ? 'Aprobado' : 'Convocatoria';
-                                  } else {
-                                    displayAverage = avgAnual > 0 ? avgAnual : '-';
-                                    isPassing = avgAnual >= 70;
-                                    condicionText = avgAnual > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
-                                  }
+                                  displayAverage = validAnual.length > 0 ? avgAnual : '-';
+                                  isPassing = avgAnual >= 70;
+                                  condicionText = validAnual.length > 0 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                                 }
 
                                 return (
@@ -599,7 +588,7 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                                       if (grupalPeriodView === 'I_PERIODO') {
                                         cellVal = sGrade?.hasDataP1 ? sGrade.g1 : '-';
                                       } else if (grupalPeriodView === 'II_PERIODO') {
-                                        cellVal = isP1Only ? '-' : (sGrade?.hasDataP2 ? sGrade.g2 : '-');
+                                        cellVal = sGrade?.hasDataP2 ? sGrade.g2 : '-';
                                       } else {
                                         cellVal = (sGrade?.hasDataP1 || sGrade?.hasDataP2) ? sGrade.gAnual : '-';
                                       }
@@ -880,8 +869,8 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
 
                               let gradeP1 = 0;
                               let gradeP2 = 0;
-                              const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0;
-                              const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0;
+                              const hasDataP1 = sessP1.length > 0 || tgP1.length > 0 || egP1.length > 0 || pgP1.length > 0 || pfgP1.length > 0;
+                              const hasDataP2 = sessP2.length > 0 || tgP2.length > 0 || egP2.length > 0 || pgP2.length > 0 || pfgP2.length > 0;
 
                               if (asgConfig && selectedStudent) {
                                 const calcP1 = computeMEPStudentGrades(selectedStudent, asgConfig, sessP1, reportDetails, tgP1, egP1, pgP1, pfgP1);
@@ -899,16 +888,24 @@ export const SectionReportModal: React.FC<SectionReportModalProps> = ({
                               let condicionLabel = 'En Curso';
                               let isPassing = true;
 
-                              if (isP1Only) {
+                              if (reportCutoffMode === 'P1_ONLY') {
                                 p1Display = hasDataP1 ? gradeP1 : '-';
                                 p2Display = '-';
                                 anualDisplay = '-';
-                                condicionLabel = hasDataP1 ? (gradeP1 >= minPassingGrade ? 'Aprobado' : 'Convocatoria') : 'En Curso';
-                              } else if (isP2Active) {
+                                isPassing = hasDataP1 ? gradeP1 >= minPassingGrade : true;
+                                condicionLabel = hasDataP1 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
+                              } else if (isP2Active || (isP1Only && hasDataP2)) {
                                 p1Display = hasDataP1 ? gradeP1 : '-';
                                 p2Display = hasDataP2 ? gradeP2 : '-';
+                                anualDisplay = hasDataP1 && hasDataP2 ? annualAvg : '-';
+                                isPassing = hasDataP2 ? gradeP2 >= minPassingGrade : (hasDataP1 ? gradeP1 >= minPassingGrade : true);
+                                condicionLabel = hasDataP2 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
+                              } else if (isP1Only) {
+                                p1Display = hasDataP1 ? gradeP1 : '-';
+                                p2Display = '-';
                                 anualDisplay = '-';
-                                condicionLabel = hasDataP2 ? (gradeP2 >= minPassingGrade ? 'Aprobado' : 'Convocatoria') : 'En Curso';
+                                isPassing = hasDataP1 ? gradeP1 >= minPassingGrade : true;
+                                condicionLabel = hasDataP1 ? (isPassing ? 'Aprobado' : 'Convocatoria') : 'En Curso';
                               } else if (isAnnualClosed) {
                                 p1Display = hasDataP1 ? gradeP1 : '-';
                                 p2Display = hasDataP2 ? gradeP2 : '-';

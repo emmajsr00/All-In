@@ -400,7 +400,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     const lostLessons = unexcused + escapes + tardiesEffective;
     const finalAsisPercent = totalLessonsCount > 0
       ? Math.max(0, Number(((1 - (lostLessons / totalLessonsCount)) * asistenciaWeightValue).toFixed(2)))
-      : asistenciaWeightValue;
+      : 0;
 
     return {
       unexcused,
@@ -1233,7 +1233,12 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           gap: '4px'
         }}>
           <button
-            onClick={() => setSelectedPeriod('I_PERIODO')}
+            onClick={() => {
+              setSelectedPeriod('I_PERIODO');
+              setAttendancePeriodFilter('I_PERIODO');
+              setCotidianoPeriodFilter('I_PERIODO');
+              setNewSessionPeriodId('I_PERIODO');
+            }}
             style={{
               padding: '6px 14px',
               borderRadius: '8px',
@@ -1257,7 +1262,12 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           </button>
 
           <button
-            onClick={() => setSelectedPeriod('II_PERIODO')}
+            onClick={() => {
+              setSelectedPeriod('II_PERIODO');
+              setAttendancePeriodFilter('II_PERIODO');
+              setCotidianoPeriodFilter('II_PERIODO');
+              setNewSessionPeriodId('II_PERIODO');
+            }}
             style={{
               padding: '6px 14px',
               borderRadius: '8px',
@@ -1281,7 +1291,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           </button>
 
           <button
-            onClick={() => setSelectedPeriod('CONSOLIDADO_ANUAL')}
+            onClick={() => {
+              setSelectedPeriod('CONSOLIDADO_ANUAL');
+              setAttendancePeriodFilter('ANUAL');
+              setCotidianoPeriodFilter('ANUAL');
+            }}
             style={{
               padding: '6px 14px',
               borderRadius: '8px',
@@ -5262,6 +5276,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
           allExamGrades={examGrades}
           allProjectGrades={projectGrades}
           allPortfolioGrades={portfolioGrades}
+          initialPeriod={selectedPeriod === 'CONSOLIDADO_ANUAL' ? 'ANUAL' : selectedPeriod}
           onClose={() => setShowBatchBulletinsModal(false)}
         />
       )}

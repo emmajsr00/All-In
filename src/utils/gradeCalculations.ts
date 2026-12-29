@@ -69,7 +69,7 @@ export function computeMEPStudentGrades(
   const asisRubric = config.rubrics.find(r => r.key === 'asistencia');
   const asisWeight = asisRubric && asisRubric.enabled ? asisRubric.percentage : 0;
 
-  let asistenciaPts = asisWeight;
+  let asistenciaPts = 0;
   if (totalLessons > 0 && asisWeight > 0) {
     const fraction = effectiveFaltas / totalLessons;
     asistenciaPts = Math.max(0, asisWeight * (1 - fraction));
