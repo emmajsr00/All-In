@@ -2632,6 +2632,7 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
           examGrades={examGrades}
           projectGrades={projectGrades}
           portfolioGrades={portfolioGrades}
+          onDataChanged={onDataChanged}
         />
       )}
 

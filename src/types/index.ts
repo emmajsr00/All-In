@@ -298,25 +298,29 @@ export type ParentAlertCategory =
 export interface ParentAlertAutoRules {
   absences: {
     enabled: boolean;
-    minUnexcused: number; // Ej. 2 ausencias injustificadas
+    minUnexcused: number; // Acumulables en el periodo (ej. 3 ausencias injustificadas)
     alertOnEscape: boolean; // Alertar ante cualquier fuga de lección
-    minTardies: number; // Ej. 0 = desactivado, o 3 tardías
+    minTardies: number; // Acumulables (ej. 0 = desactivado, o 3 tardías)
   };
   lowCotidiano: {
     enabled: boolean;
-    maxLevel: 0 | 1; // 1 = alerta si obtiene 1 o 0; 0 = alerta solo si obtiene 0
+    maxLevel: 0 | 1; // 1 = acumula clases con 1 o 0; 0 = acumula solo clases con 0
+    minLowCount?: number; // Cantidad acumulada de clases con cotidiano bajo para disparar alerta (ej. 1, 3 o 5)
   };
   missingTasks: {
     enabled: boolean;
-    minMissingCount: number; // Ej. 1 tarea sin entregar (nota 0)
+    minMissingCount: number; // Ej. 1 o más tareas sin entregar (nota 0)
   };
   lowExams: {
     enabled: boolean;
+    mode?: 'BELOW_MIN' | 'ALL_GRADED'; // BELOW_MIN = solo notas menores a minScore100; ALL_GRADED = todos los exámenes calificados
     minScore100: number; // Ej. menor a 60 o 70 sobre 100
   };
   lowAverage: {
     enabled: boolean;
     minGrade: number; // Ej. menor a 70
+    requireExamAndTask?: boolean; // true = solo proyectar si ya existe al menos 1 examen y 1 tarea evaluada
+    scope?: 'PERIOD' | 'ANNUAL' | 'BOTH'; // Proyección de periodo, anual o ambas
   };
   conduct: {
     enabled: boolean;
@@ -328,6 +332,12 @@ export interface ParentAlertAutoRules {
     countryCode?: string; // Ej. "506" para Costa Rica
     ccEmail?: string;     // Correo administrativo / institucional obligatorio en copia (CC)
   };
+  /**
+   * Registro liviano de firmas (alertKey -> signature) de alertas descartadas o ya enviadas.
+   * Si el estudiante vuelve a acumular otra ausencia / cotidiano bajo / tarea / examen,
+   * la firma cambia y la alerta vuelve a generarse automáticamente.
+   */
+  dismissedSignals?: Record<string, string>;
 }
 
 export type ParentAlertPriority = 'LOW' | 'MEDIUM' | 'HIGH';

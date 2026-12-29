@@ -36,6 +36,7 @@ interface AdminSidebarProps {
   studentsCount: number;
   assignmentsCount: number;
   staffCount: number;
+  alertsCount?: number;
   unitPlural: string;
   onOpenManageInstitution?: () => void;
   // Developer state
@@ -65,6 +66,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   studentsCount,
   assignmentsCount,
   staffCount,
+  alertsCount = 0,
   unitPlural,
   onOpenManageInstitution,
   developerActiveTab,
@@ -127,6 +129,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       id: 'ALERTS' as DirectorTab,
       label: 'Alertas a Padres',
       icon: BellRing,
+      count: alertsCount > 0 ? alertsCount : undefined,
+      isAlertBadge: alertsCount > 0,
       accent: '#ef4444'
     }
   ];
@@ -601,8 +605,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                           fontWeight: 800,
                           padding: '2px 7px',
                           borderRadius: '10px',
-                          background: isActive ? item.accent : 'var(--bg-surface)',
-                          color: isActive ? '#ffffff' : 'var(--text-muted)',
+                          background: (item as any).isAlertBadge
+                            ? '#ef4444'
+                            : isActive
+                              ? item.accent
+                              : 'var(--bg-surface)',
+                          color: (item as any).isAlertBadge || isActive ? '#ffffff' : 'var(--text-muted)',
+                          boxShadow: (item as any).isAlertBadge ? '0 2px 8px rgba(239, 68, 68, 0.35)' : undefined,
                           flexShrink: 0
                         }}
                       >
@@ -666,8 +675,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                           fontWeight: 800,
                           padding: '2px 7px',
                           borderRadius: '10px',
-                          background: isActive ? item.accent : 'var(--bg-surface)',
-                          color: isActive ? '#ffffff' : 'var(--text-muted)',
+                          background: (item as any).isAlertBadge
+                            ? '#ef4444'
+                            : isActive
+                              ? item.accent
+                              : 'var(--bg-surface)',
+                          color: (item as any).isAlertBadge || isActive ? '#ffffff' : 'var(--text-muted)',
+                          boxShadow: (item as any).isAlertBadge ? '0 2px 8px rgba(239, 68, 68, 0.35)' : undefined,
                           flexShrink: 0
                         }}
                       >

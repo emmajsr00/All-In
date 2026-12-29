@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db, seedDatabaseIfEmpty } from './db';
 import { logAuditEvent, setAuditActorContext } from './lib/auditLogger';
 import { setOnCloudRefreshCallback } from './lib/supabaseSync';
@@ -17,7 +17,9 @@ import type {
   TaskGrade,
   ExamGrade,
   ProjectGrade,
-  PortfolioGrade
+  PortfolioGrade,
+  ConductIncident,
+  ParentAlert
 } from './types';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
@@ -33,7 +35,8 @@ import { TeacherSidebar, TeacherTab } from './components/TeacherSidebar';
 import { AdminSidebar, DirectorTab, DeveloperTab } from './components/AdminSidebar';
 import { ChalkboardLogoutOverlay } from './components/ChalkboardLogoutOverlay';
 import { ChalkboardLoginOverlay } from './components/ChalkboardLoginOverlay';
-import { appConfirm } from './lib/uiNotify';
+import { appConfirm, notifyToast } from './lib/uiNotify';
+import { mergeAlertRules, computeSuggestedParentAlerts } from './utils/alertEngine';
 
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -111,6 +114,10 @@ export const App: React.FC = () => {
   const [examGrades, setExamGrades] = useState<ExamGrade[]>([]);
   const [projectGrades, setProjectGrades] = useState<ProjectGrade[]>([]);
   const [portfolioGrades, setPortfolioGrades] = useState<PortfolioGrade[]>([]);
+  const [conductIncidents, setConductIncidents] = useState<ConductIncident[]>([]);
+  const [parentAlerts, setParentAlerts] = useState<ParentAlert[]>([]);
+  const seenAlertSignaturesRef = useRef<Set<string>>(new Set());
+  const seenAlertsScopeKeyRef = useRef<string>('');
 
   // Navigation state: which assignment is currently open (null = dashboard)
   const [selectedAssignment, setSelectedAssignment] = useState<TeacherAssignment | null>(null);
@@ -131,7 +138,7 @@ export const App: React.FC = () => {
     await seedDatabaseIfEmpty();
     const persistedUserId = localStorage.getItem('allin_auth_user_id');
     setCurrentUserId(persistedUserId);
-    const [u, inst, grps, subs, asgs, stds, configs, schs, inds, sess, dtl, tg, eg, pg, port] = await Promise.all([
+    const [u, inst, grps, subs, asgs, stds, configs, schs, inds, sess, dtl, tg, eg, pg, port, conds, pAlerts] = await Promise.all([
       db.users.toArray(),
       db.institutions.toArray(),
       db.groups.toArray(),
@@ -146,7 +153,9 @@ export const App: React.FC = () => {
       db.taskGrades.toArray(),
       db.examGrades.toArray(),
       db.projectGrades.toArray(),
-      db.portfolioGrades.toArray()
+      db.portfolioGrades.toArray(),
+      db.conductIncidents.toArray(),
+      db.parentAlerts.toArray()
     ]);
 
     setAllUsers(u);
@@ -164,6 +173,8 @@ export const App: React.FC = () => {
     setExamGrades(eg);
     setProjectGrades(pg);
     setPortfolioGrades(port);
+    setConductIncidents(conds);
+    setParentAlerts(pAlerts);
 
     // Restaurar sección/asignación abierta si el usuario recargó la página
     const savedAsgId = localStorage.getItem('allin_nav_assignment_id');
@@ -343,6 +354,149 @@ export const App: React.FC = () => {
       setLogoutAnimUserName(null);
     }, prefersReduced ? 220 : 2500);
   };
+
+  // Cálculo en vivo de notificaciones de Alertas a Padres (para badge en menú + aviso flotante al dispararse una acumulación)
+  const activeAlertUser = useMemo(
+    () => (currentUserId ? allUsers.find(u => u.id === currentUserId) || null : null),
+    [currentUserId, allUsers]
+  );
+
+  const activeAlertInst = useMemo(() => {
+    if (!activeAlertUser) return null;
+    if (activeAlertUser.role === 'DEVELOPER' || activeAlertUser.role === 'SUPERADMIN') {
+      return allInstitutions.find(i => i.id === (selectedDevInstitutionId || activeAlertUser.institutionId)) || allInstitutions[0] || null;
+    }
+    const targetId = teacherSelectedInstitutionId || activeAlertUser.institutionId;
+    return allInstitutions.find(i => i.id === targetId) || null;
+  }, [activeAlertUser, allInstitutions, selectedDevInstitutionId, teacherSelectedInstitutionId]);
+
+  const livePendingAlertsInfo = useMemo(() => {
+    if (!activeAlertUser || !activeAlertInst) {
+      return { suggested: [] as ReturnType<typeof computeSuggestedParentAlerts>, totalCount: 0 };
+    }
+    const instGrps = groups.filter(g => g.institutionId === activeAlertInst.id);
+    const instGrpIds = new Set(instGrps.map(g => g.id));
+    const instSubs = subjects.filter(s => s.institutionId === activeAlertInst.id);
+    const instAsgs = assignments.filter(a => instGrpIds.has(a.groupId));
+    const instTchs = allUsers.filter(
+      u => u.institutionId === activeAlertInst.id || u.institutionIds?.includes(activeAlertInst.id)
+    );
+
+    const isTeacherRole = activeAlertUser.role === 'TEACHER';
+    const isIndepInst =
+      activeAlertInst.type === 'INDEPENDENT' ||
+      activeAlertUser.institutionId === 'inst-indep-01' ||
+      activeAlertInst.ownerTeacherId === activeAlertUser.id;
+
+    const scopedGroups = isTeacherRole
+      ? isIndepInst
+        ? instGrps.filter(
+            g =>
+              activeAlertInst.ownerTeacherId === activeAlertUser.id ||
+              !g.guideTeacherId ||
+              g.guideTeacherId === activeAlertUser.id ||
+              instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
+          )
+        : instGrps.filter(
+            g => g.guideTeacherId === activeAlertUser.id || instAsgs.some(a => a.teacherId === activeAlertUser.id && a.groupId === g.id)
+          )
+      : instGrps;
+
+    const scopedGroupIds = new Set(scopedGroups.map(g => g.id));
+    const scopedAssignments = isTeacherRole
+      ? isIndepInst
+        ? instAsgs.filter(a => a.teacherId === activeAlertUser.id)
+        : instAsgs.filter(
+            a =>
+              a.teacherId === activeAlertUser.id ||
+              scopedGroups.some(g => g.id === a.groupId && g.guideTeacherId === activeAlertUser.id)
+          )
+      : instAsgs;
+
+    const rules = mergeAlertRules(activeAlertInst.alertRules, activeAlertInst.email || '');
+    const suggested = computeSuggestedParentAlerts({
+      institutionName: activeAlertInst.name,
+      alertRules: rules,
+      currentUser: activeAlertUser,
+      teachers: instTchs.length > 0 ? instTchs : [activeAlertUser],
+      groups: scopedGroups,
+      subjects: instSubs,
+      students: students.filter(s => scopedGroupIds.has(s.groupId)),
+      assignments: scopedAssignments,
+      evaluationConfigs,
+      sessions,
+      sessionDetails,
+      taskGrades,
+      examGrades,
+      projectGrades,
+      portfolioGrades,
+      conductIncidents: conductIncidents.filter(c => scopedGroupIds.has(c.groupId)),
+      excludeDismissed: true
+    });
+
+    const manualPendingCount = parentAlerts.filter(
+      a => a.institutionId === activeAlertInst.id && scopedGroupIds.has(a.groupId) && a.status === 'PENDING'
+    ).length;
+
+    return {
+      suggested,
+      totalCount: suggested.length + manualPendingCount
+    };
+  }, [
+    activeAlertUser,
+    activeAlertInst,
+    groups,
+    subjects,
+    assignments,
+    allUsers,
+    students,
+    evaluationConfigs,
+    sessions,
+    sessionDetails,
+    taskGrades,
+    examGrades,
+    projectGrades,
+    portfolioGrades,
+    conductIncidents,
+    parentAlerts
+  ]);
+
+  // Notificar con un aviso flotante cada vez que se dispara una NUEVA alerta por acumulación mientras el docente califica
+  useEffect(() => {
+    if (loading || !activeAlertUser || !activeAlertInst) return;
+    const scopeKey = `${activeAlertUser.id}::${activeAlertInst.id}`;
+    const currentKeys = new Set(livePendingAlertsInfo.suggested.map(item => `${item.id}::${item.signature}`));
+
+    if (seenAlertsScopeKeyRef.current !== scopeKey) {
+      seenAlertsScopeKeyRef.current = scopeKey;
+      seenAlertSignaturesRef.current = currentKeys;
+      return;
+    }
+
+    const newlyTriggered = livePendingAlertsInfo.suggested.filter(
+      item => !seenAlertSignaturesRef.current.has(`${item.id}::${item.signature}`)
+    );
+
+    seenAlertSignaturesRef.current = currentKeys;
+
+    if (newlyTriggered.length === 1) {
+      const a = newlyTriggered[0];
+      const stName = `${a.student.firstName} ${a.student.firstLastName}`.trim();
+      notifyToast(
+        `${stName} (Secc. ${a.group.sectionCode}): ${a.reasonBadge}. Revisala en "Alertas a Padres" para decidir si enviarla.`,
+        'warning',
+        '🔔 Nueva alerta creada para enviar',
+        6500
+      );
+    } else if (newlyTriggered.length > 1) {
+      notifyToast(
+        `Se crearon ${newlyTriggered.length} nuevas alertas por reglas acumuladas. Revisalas en "Alertas a Padres" para decidir cuáles enviar.`,
+        'warning',
+        `🔔 ${newlyTriggered.length} nuevas alertas detectadas`,
+        6500
+      );
+    }
+  }, [loading, activeAlertUser, activeAlertInst, livePendingAlertsInfo.suggested]);
 
   if (loading) {
     return (
@@ -576,6 +730,7 @@ export const App: React.FC = () => {
             currentInstitution.ownerTeacherId === currentUser.id
           }
           sectionsCount={teacherActiveSectionsCount}
+          alertsCount={livePendingAlertsInfo.totalCount}
           onLogout={() => {
             setIsMobileDrawerOpen(false);
             handleLogout();
@@ -602,6 +757,7 @@ export const App: React.FC = () => {
           studentsCount={institutionStudentsCount}
           assignmentsCount={institutionAssignments.length}
           staffCount={institutionStaffCount}
+          alertsCount={livePendingAlertsInfo.totalCount}
           unitPlural={currentInstitution?.type === 'UNIVERSITY' ? 'Grupos' : 'Secciones'}
           onOpenManageInstitution={() => {
             setIsMobileDrawerOpen(false);
@@ -731,6 +887,7 @@ export const App: React.FC = () => {
               : undefined
           }
           isSidebarCollapsed={isMobileViewport ? !isMobileDrawerOpen : isSidebarCollapsed}
+          pendingAlertsCount={livePendingAlertsInfo.totalCount}
         />
 
         {/* Main Content Area */}

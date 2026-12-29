@@ -30,6 +30,7 @@ interface TeacherSidebarProps {
   onToggleCollapse: () => void;
   isIndependent: boolean;
   sectionsCount: number;
+  alertsCount?: number;
   onOpenProfile?: () => void;
   onLogout: () => void;
   isDarkMode: boolean;
@@ -46,6 +47,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
   onToggleCollapse,
   isIndependent,
   sectionsCount,
+  alertsCount = 0,
   onOpenProfile,
   onLogout,
   isDarkMode,
@@ -75,6 +77,8 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
       id: 'alerts' as TeacherTab,
       label: 'Alertas a Padres',
       icon: BellRing,
+      count: alertsCount > 0 ? alertsCount : undefined,
+      isAlertBadge: alertsCount > 0,
       description: 'Avisos y seguimiento a encargados'
     },
     ...(isIndependent ? [{
@@ -332,8 +336,29 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
                 }}
                 title={isCollapsed ? item.label : undefined}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Icon size={18} color={isActive ? 'var(--primary-600)' : 'currentColor'} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative' }}>
+                  <Icon size={18} color={isActive ? 'var(--primary-600)' : (item as any).isAlertBadge ? '#ef4444' : 'currentColor'} />
+                  {isCollapsed && (item as any).isAlertBadge && (
+                    <span style={{
+                      position: 'absolute',
+                      top: '-4px',
+                      right: '-6px',
+                      minWidth: '16px',
+                      height: '16px',
+                      borderRadius: '999px',
+                      background: '#ef4444',
+                      color: '#ffffff',
+                      fontSize: '0.62rem',
+                      fontWeight: 900,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '0 4px',
+                      boxShadow: '0 2px 6px rgba(239, 68, 68, 0.5)'
+                    }}>
+                      {item.count}
+                    </span>
+                  )}
                   {!isCollapsed && <span>{item.label}</span>}
                 </div>
 
@@ -343,8 +368,13 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
                     fontWeight: 800,
                     padding: '2px 8px',
                     borderRadius: '10px',
-                    background: isActive ? 'var(--primary-600)' : 'var(--bg-surface)',
-                    color: isActive ? '#ffffff' : 'var(--text-muted)'
+                    background: (item as any).isAlertBadge
+                      ? '#ef4444'
+                      : isActive
+                        ? 'var(--primary-600)'
+                        : 'var(--bg-surface)',
+                    color: (item as any).isAlertBadge || isActive ? '#ffffff' : 'var(--text-muted)',
+                    boxShadow: (item as any).isAlertBadge ? '0 2px 8px rgba(239, 68, 68, 0.35)' : undefined
                   }}>
                     {item.count}
                   </span>

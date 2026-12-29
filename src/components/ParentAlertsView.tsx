@@ -51,11 +51,18 @@ import type {
 import { db } from '../db';
 import { appConfirm, notifyToast } from '../lib/uiNotify';
 import { sendAlertEmailViaServer } from '../lib/emailService';
-import { computeMEPStudentGrades } from '../utils/gradeCalculations';
+import {
+  DEFAULT_ALERT_RULES,
+  mergeAlertRules,
+  countActiveAlertRules,
+  computeSuggestedParentAlerts,
+  type SuggestedAlertItem
+} from '../utils/alertEngine';
 import { printElement } from '../utils/pdfExport';
-import { formatDateDMY } from '../utils/dateUtils';
 import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
 import { AlertDeliveryPreviewModal, type AlertPreviewPayload } from './AlertDeliveryPreviewModal';
+
+export { DEFAULT_ALERT_RULES };
 
 interface ParentAlertsViewProps {
   institutionId: string;
@@ -74,57 +81,8 @@ interface ParentAlertsViewProps {
   examGrades?: ExamGrade[];
   projectGrades?: ProjectGrade[];
   portfolioGrades?: PortfolioGrade[];
+  onDataChanged?: () => void;
 }
-
-interface SuggestedAlertItem {
-  id: string;
-  student: Student;
-  group: Group;
-  subject?: Subject;
-  teacherName?: string;
-  teacherEmail?: string;
-  category: ParentAlertCategory;
-  priority: ParentAlertPriority;
-  title: string;
-  reasonBadge: string;
-  suggestedMessage: string;
-}
-
-// Por defecto TODAS las reglas automáticas inician desactivadas: solo alertan si el usuario las configura y activa
-export const DEFAULT_ALERT_RULES: ParentAlertAutoRules = {
-  absences: {
-    enabled: false,
-    minUnexcused: 2,
-    alertOnEscape: true,
-    minTardies: 0
-  },
-  lowCotidiano: {
-    enabled: false,
-    maxLevel: 1 // 1 = alerta cuando saca 1 o 0; 0 = solo cuando saca 0
-  },
-  missingTasks: {
-    enabled: false,
-    minMissingCount: 1
-  },
-  lowExams: {
-    enabled: false,
-    minScore100: 60
-  },
-  lowAverage: {
-    enabled: false,
-    minGrade: 70
-  },
-  conduct: {
-    enabled: false,
-    level: 'ALL'
-  },
-  channels: {
-    whatsappEnabled: true,
-    emailEnabled: true,
-    countryCode: '506',
-    ccEmail: ''
-  }
-};
 
 const CATEGORY_META: Record<
   ParentAlertCategory,
@@ -217,7 +175,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   taskGrades = [],
   examGrades = [],
   projectGrades = [],
-  portfolioGrades = []
+  portfolioGrades = [],
+  onDataChanged
 }) => {
   const [alerts, setAlerts] = useState<ParentAlert[]>([]);
   const [conductIncidents, setConductIncidents] = useState<ConductIncident[]>([]);
@@ -245,6 +204,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const [formSenderName, setFormSenderName] = useState<string>(currentUser.name || '');
   const [formIsManualMode, setFormIsManualMode] = useState<boolean>(true);
   const [formHasCustomText, setFormHasCustomText] = useState<boolean>(false);
+  const [formSourceSuggested, setFormSourceSuggested] = useState<{ id: string; signature: string } | null>(null);
 
   // Boleta imprimible
   const [printingAlert, setPrintingAlert] = useState<ParentAlert | null>(null);
@@ -277,31 +237,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       setConductIncidents(allConduct.filter(c => visibleGroupIds.has(c.groupId)));
       const instMail = inst?.email?.trim() || '';
       setInstitutionEmail(instMail);
-
-      if (inst?.alertRules) {
-        const savedChannels = inst.alertRules.channels;
-        setAlertRules({
-          absences: { ...DEFAULT_ALERT_RULES.absences, ...inst.alertRules.absences },
-          lowCotidiano: { ...DEFAULT_ALERT_RULES.lowCotidiano, ...inst.alertRules.lowCotidiano },
-          missingTasks: { ...DEFAULT_ALERT_RULES.missingTasks, ...inst.alertRules.missingTasks },
-          lowExams: { ...DEFAULT_ALERT_RULES.lowExams, ...inst.alertRules.lowExams },
-          lowAverage: { ...DEFAULT_ALERT_RULES.lowAverage, ...inst.alertRules.lowAverage },
-          conduct: { ...DEFAULT_ALERT_RULES.conduct, ...inst.alertRules.conduct },
-          channels: {
-            ...DEFAULT_ALERT_RULES.channels!,
-            ...(savedChannels || {}),
-            ccEmail: savedChannels?.ccEmail?.trim() || instMail
-          }
-        });
-      } else {
-        setAlertRules({
-          ...DEFAULT_ALERT_RULES,
-          channels: {
-            ...DEFAULT_ALERT_RULES.channels!,
-            ccEmail: instMail
-          }
-        });
-      }
+      setAlertRules(mergeAlertRules(inst?.alertRules, instMail));
     } catch (err) {
       console.error('Error cargando alertas y reglas:', err);
     }
@@ -371,298 +307,77 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const handleSaveRules = async (rulesToSave: ParentAlertAutoRules) => {
     setAlertRules(rulesToSave);
     await db.institutions.update(institutionId, { alertRules: rulesToSave });
+    if (onDataChanged) onDataChanged();
     setRulesSavedNotice(true);
     setTimeout(() => setRulesSavedNotice(false), 2200);
   };
 
-  const activeRulesCount = useMemo(() => {
-    let count = 0;
-    if (alertRules.absences.enabled) count++;
-    if (alertRules.lowCotidiano.enabled) count++;
-    if (alertRules.missingTasks.enabled) count++;
-    if (alertRules.lowExams.enabled) count++;
-    if (alertRules.lowAverage.enabled) count++;
-    if (alertRules.conduct.enabled) count++;
-    return count;
-  }, [alertRules]);
-
-  // ---------------------------------------------------------------------------
-  // MOTOR DE ALERTAS AUTOMÁTICAS — SOLO EVALÚA REGLAS ACTIVADAS POR EL USUARIO
-  // ---------------------------------------------------------------------------
-  const suggestedAlerts = useMemo<SuggestedAlertItem[]>(() => {
-    if (activeRulesCount === 0) return [];
-
-    const list: SuggestedAlertItem[] = [];
-    const seenKeys = new Set<string>();
-
-    assignments.forEach(asg => {
-      if (!visibleGroupIds.has(asg.groupId)) return;
-      const grp = groups.find(g => g.id === asg.groupId);
-      const sub = subjects.find(s => s.id === asg.subjectId);
-      const asgTeacher = teachers.find(t => t.id === asg.teacherId) || (asg.teacherId === currentUser.id ? currentUser : undefined);
-      const sourceTeacherName = asgTeacher?.name || currentUser.name;
-      const sourceTeacherEmail = asgTeacher?.email || currentUser.email || '';
-      const emailFooter = sourceTeacherEmail ? `\nCorreo docente: ${sourceTeacherEmail}` : '';
-      if (!grp) return;
-
-      const grpStudents = visibleStudents.filter(st => st.groupId === grp.id);
-      const asgSessions = sessions.filter(s => s.assignmentId === asg.id);
-      const sessIds = new Set(asgSessions.map(s => s.id));
-      const cfg = evaluationConfigs.find(c => c.assignmentId === asg.id);
-      const asgTaskGrades = taskGrades.filter(t => t.assignmentId === asg.id);
-      const asgExamGrades = examGrades.filter(e => e.assignmentId === asg.id);
-
-      // Tareas que ya fueron calificadas al menos a 1 estudiante en la sección
-      const gradedTaskDefs = (cfg?.taskDefinitions || []).filter(td =>
-        asgTaskGrades.some(tg => tg.taskId === td.id)
+  // Descartar / marcar como atendida una alerta detectada (se volverá a crear automáticamente si aumenta la acumulación)
+  const markSuggestedSignalHandled = async (alertId: string, signature: string, showNotice = false) => {
+    const updatedRules: ParentAlertAutoRules = {
+      ...alertRules,
+      dismissedSignals: {
+        ...(alertRules.dismissedSignals || {}),
+        [alertId]: signature
+      }
+    };
+    setAlertRules(updatedRules);
+    await db.institutions.update(institutionId, { alertRules: updatedRules });
+    if (onDataChanged) onDataChanged();
+    if (showNotice) {
+      notifyToast(
+        'Alerta descartada. Si el estudiante vuelve a registrar otra ausencia o cambio, la alerta se generará de nuevo automáticamente.',
+        'info',
+        'Alerta eliminada'
       );
-
-      grpStudents.forEach(st => {
-        const fullName = `${st.firstName} ${st.firstLastName} ${st.secondLastName || ''}`.trim();
-        const greeting = st.guardianName
-          ? `Estimado(a) ${st.guardianName}`
-          : 'Estimado padre, madre o encargado(a)';
-        const stDets = sessionDetails.filter(d => d.studentId === st.id && sessIds.has(d.sessionId));
-
-        // 1. REGLA: AUSENCIAS / FUGAS / TARDÍAS
-        if (alertRules.absences.enabled && asgSessions.length > 0) {
-          const unexcused = stDets.filter(d => d.attendance === 'UNEXCUSED_ABSENCE').length;
-          const escapes = stDets.filter(d => d.attendance === 'LESSON_ESCAPE').length;
-          const tardies = stDets.filter(d => d.attendance === 'TARDY').length;
-
-          const hitUnexcused = alertRules.absences.minUnexcused > 0 && unexcused >= alertRules.absences.minUnexcused;
-          const hitEscape = alertRules.absences.alertOnEscape && escapes >= 1;
-          const hitTardies = alertRules.absences.minTardies > 0 && tardies >= alertRules.absences.minTardies;
-
-          if (hitUnexcused || hitEscape || hitTardies) {
-            const key = `ABS-${st.id}-${asg.subjectId}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              const parts: string[] = [];
-              if (unexcused > 0) parts.push(`${unexcused} ausencia(s) injustificada(s)`);
-              if (escapes > 0) parts.push(`${escapes} fuga(s) de lección`);
-              if (tardies > 0) parts.push(`${tardies} tardía(s)`);
-              list.push({
-                id: key,
-                student: st,
-                group: grp,
-                subject: sub,
-                teacherName: sourceTeacherName,
-                teacherEmail: sourceTeacherEmail,
-                category: 'ABSENCE',
-                priority: hitEscape || unexcused >= alertRules.absences.minUnexcused + 2 ? 'HIGH' : 'MEDIUM',
-                title: `Alerta de Asistencia — ${sub?.name || 'Asignatura'}`,
-                reasonBadge: parts.join(' • '),
-                suggestedMessage: `${greeting}:\n\nLe informamos respetuosamente desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) registra ${parts.join(', ')} en ${sub?.name || 'la asignatura'}.\n\nAgradecemos su pronta atención y respaldo para favorecer la asistencia regular.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
-              });
-            }
-          }
-        }
-
-        // 2. REGLA: TRABAJO COTIDIANO BAJO (ej. 1 o 0 en alguna clase)
-        if (alertRules.lowCotidiano.enabled && asgSessions.length > 0) {
-          const lowSessions = stDets
-            .filter(d => {
-              // Ignorar 0 si fue ausencia justificada médica
-              if (d.cotidianoLevel === 0 && d.attendance === 'EXCUSED_ABSENCE') return false;
-              return d.cotidianoLevel <= alertRules.lowCotidiano.maxLevel;
-            })
-            .map(d => {
-              const sObj = asgSessions.find(s => s.id === d.sessionId);
-              return {
-                date: sObj ? formatDateDMY(sObj.date) : 'Clase',
-                level: d.cotidianoLevel
-              };
-            });
-
-          if (lowSessions.length > 0) {
-            const key = `COT-${st.id}-${asg.subjectId}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              const hasZero = lowSessions.some(ls => ls.level === 0);
-              const detailStr = lowSessions
-                .slice(0, 4)
-                .map(ls => `${ls.date} (Nivel ${ls.level})`)
-                .join(', ');
-              const extra = lowSessions.length > 4 ? ` y ${lowSessions.length - 4} más` : '';
-
-              list.push({
-                id: key,
-                student: st,
-                group: grp,
-                subject: sub,
-                teacherName: sourceTeacherName,
-                teacherEmail: sourceTeacherEmail,
-                category: 'LOW_COTIDIANO',
-                priority: hasZero || lowSessions.length >= 2 ? 'HIGH' : 'MEDIUM',
-                title: `Alerta de Trabajo Cotidiano — ${sub?.name || 'Asignatura'}`,
-                reasonBadge: `${lowSessions.length} clase(s) con nivel ≤ ${alertRules.lowCotidiano.maxLevel}: ${detailStr}${extra}`,
-                suggestedMessage: `${greeting}:\n\nDesde ${institutionName} le comunicamos que el estudiante ${fullName} (Sección ${grp.sectionCode}) obtuvo desempeño bajo en Trabajo Cotidiano en ${sub?.name || 'la asignatura'} en las siguientes clases: ${detailStr}${extra}.\n\nAgradecemos conversar en el hogar sobre la participación y trabajo diario en aula.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
-              });
-            }
-          }
-        }
-
-        // 3. REGLA: TAREAS NO ENTREGADAS (nota 0 o sin registro en tareas ya evaluadas)
-        if (alertRules.missingTasks.enabled && gradedTaskDefs.length > 0) {
-          const missingTasksList = gradedTaskDefs.filter(td => {
-            const tg = asgTaskGrades.find(g => g.studentId === st.id && g.taskId === td.id);
-            if (!tg) return true;
-            return tg.percentageEarned <= 0 && (tg.pointsEarned === undefined || tg.pointsEarned <= 0);
-          });
-
-          if (missingTasksList.length >= alertRules.missingTasks.minMissingCount) {
-            const key = `TSK-${st.id}-${asg.subjectId}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              const names = missingTasksList.map(t => t.title || `Tarea ${t.number}`).join(', ');
-              list.push({
-                id: key,
-                student: st,
-                group: grp,
-                subject: sub,
-                teacherName: sourceTeacherName,
-                teacherEmail: sourceTeacherEmail,
-                category: 'MISSING_TASK',
-                priority: missingTasksList.length >= 2 ? 'HIGH' : 'MEDIUM',
-                title: `Tareas sin Entregar — ${sub?.name || 'Asignatura'}`,
-                reasonBadge: `${missingTasksList.length} sin entregar: ${names}`,
-                suggestedMessage: `${greeting}:\n\nLe informamos desde ${institutionName} que el estudiante ${fullName} (Sección ${grp.sectionCode}) presenta tarea(s) sin entregar en ${sub?.name || 'la asignatura'}: ${names}.\n\nAgradecemos su apoyo en el hogar para dar seguimiento al cumplimiento de trabajos extraclase.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
-              });
-            }
-          }
-        }
-
-        // 4. REGLA: EXÁMENES / EVALUACIONES MUY BAJAS
-        if (alertRules.lowExams.enabled && cfg && asgExamGrades.length > 0) {
-          const stExams = asgExamGrades.filter(eg => eg.studentId === st.id);
-          const lowExamDetails: { title: string; score100: number }[] = [];
-
-          stExams.forEach(eg => {
-            const examDef = cfg.examDefinitions.find(ed => ed.id === eg.examId);
-            const score100 =
-              examDef && examDef.percentage > 0
-                ? Number(((eg.percentageEarned / examDef.percentage) * 100).toFixed(1))
-                : Number(eg.percentageEarned.toFixed(1));
-            if (score100 < alertRules.lowExams.minScore100) {
-              lowExamDetails.push({
-                title: examDef?.title || `Evaluación ${eg.examNumber}`,
-                score100
-              });
-            }
-          });
-
-          if (lowExamDetails.length > 0) {
-            const key = `EXM-${st.id}-${asg.subjectId}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              const summary = lowExamDetails.map(e => `${e.title}: ${e.score100}/100`).join(', ');
-              const lowest = Math.min(...lowExamDetails.map(e => e.score100));
-              list.push({
-                id: key,
-                student: st,
-                group: grp,
-                subject: sub,
-                teacherName: sourceTeacherName,
-                teacherEmail: sourceTeacherEmail,
-                category: 'LOW_EXAM',
-                priority: lowest < 50 ? 'HIGH' : 'MEDIUM',
-                title: `Alerta de Evaluación Baja — ${sub?.name || 'Asignatura'}`,
-                reasonBadge: summary,
-                suggestedMessage: `${greeting}:\n\nDesde ${institutionName} le comunicamos que el estudiante ${fullName} (Sección ${grp.sectionCode}) obtuvo una calificación baja en prueba/evaluación de ${sub?.name || 'la asignatura'} (${summary}).\n\nRecomendamos reforzar los contenidos evaluados y quedamos atentos para cualquier consulta.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
-              });
-            }
-          }
-        }
-
-        // 5. REGLA: PROMEDIO ACUMULADO BAJO
-        if (alertRules.lowAverage.enabled && cfg && (asgSessions.length > 0 || asgTaskGrades.length > 0 || asgExamGrades.length > 0)) {
-          const calc = computeMEPStudentGrades(
-            st,
-            cfg,
-            asgSessions,
-            sessionDetails,
-            asgTaskGrades,
-            asgExamGrades,
-            projectGrades.filter(p => p.assignmentId === asg.id),
-            portfolioGrades.filter(pf => pf.assignmentId === asg.id)
-          );
-          if (calc.notaFinal > 0 && calc.notaFinal < alertRules.lowAverage.minGrade) {
-            const key = `AVG-${st.id}-${asg.subjectId}`;
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              list.push({
-                id: key,
-                student: st,
-                group: grp,
-                subject: sub,
-                teacherName: sourceTeacherName,
-                teacherEmail: sourceTeacherEmail,
-                category: 'LOW_GRADE',
-                priority: calc.notaFinal < 55 ? 'HIGH' : 'MEDIUM',
-                title: `Alerta de Promedio Bajo — ${sub?.name || 'Asignatura'}`,
-                reasonBadge: `Promedio actual: ${calc.notaFinal} (umbral < ${alertRules.lowAverage.minGrade})`,
-                suggestedMessage: `${greeting}:\n\nDesde ${institutionName} le informamos que el estudiante ${fullName} (Sección ${grp.sectionCode}) registra un promedio acumulado de ${calc.notaFinal} en ${sub?.name || 'la asignatura'} (por debajo de ${alertRules.lowAverage.minGrade}).\n\nSolicitamos su valioso acompañamiento para mejorar su rendimiento académico.\n\nAtentamente,\n${sourceTeacherName}${emailFooter}`
-              });
-            }
-          }
-        }
-      });
-    });
-
-    // 6. REGLA: CONDUCTA
-    if (alertRules.conduct.enabled) {
-      conductIncidents
-        .filter(inc => {
-          if (inc.notifiedGuardian) return false;
-          if (alertRules.conduct.level === 'GRAVE_OR_HIGHER' && inc.faultLevel === 'LEVE') return false;
-          return true;
-        })
-        .forEach(inc => {
-          const st = visibleStudents.find(s => s.id === inc.studentId);
-          const grp = groups.find(g => g.id === inc.groupId);
-          if (!st || !grp) return;
-          const key = `COND-${inc.id}`;
-          if (seenKeys.has(key)) return;
-          seenKeys.add(key);
-          const fullName = `${st.firstName} ${st.firstLastName} ${st.secondLastName || ''}`.trim();
-          const greeting = st.guardianName
-            ? `Estimado(a) ${st.guardianName}`
-            : 'Estimado padre, madre o encargado(a)';
-          list.push({
-            id: key,
-            student: st,
-            group: grp,
-            category: 'CONDUCT',
-            priority: inc.faultLevel === 'LEVE' ? 'MEDIUM' : 'HIGH',
-            title: `Aviso de Conducta (${inc.faultLevel.replace('_', ' ')})`,
-            reasonBadge: `-${inc.pointsDeducted} pts • ${inc.date}`,
-            suggestedMessage: `${greeting}:\n\nLe informamos desde ${institutionName} que el ${inc.date} se registró una observación de conducta (${inc.faultLevel.replace('_', ' ')}) para el estudiante ${fullName} (Sección ${grp.sectionCode}): "${inc.description}".\n\nAgradecemos acusar recibido y coordinar seguimiento conjunto.\n\nAtentamente,\n${currentUser.name}`
-          });
-        });
     }
+  };
 
-    return list;
-  }, [
-    activeRulesCount,
-    alertRules,
-    assignments,
-    visibleGroupIds,
-    groups,
-    subjects,
-    sessions,
-    visibleStudents,
-    sessionDetails,
-    evaluationConfigs,
-    taskGrades,
-    examGrades,
-    projectGrades,
-    portfolioGrades,
-    conductIncidents,
-    institutionName,
-    teachers,
-    currentUser
-  ]);
+  const activeRulesCount = useMemo(() => countActiveAlertRules(alertRules), [alertRules]);
+
+  // ---------------------------------------------------------------------------
+  // MOTOR DE ALERTAS AUTOMÁTICAS COMPARTIDO (ACUMULABLES + PROYECCIÓN + RE-DISPARO)
+  // ---------------------------------------------------------------------------
+  const suggestedAlerts = useMemo<SuggestedAlertItem[]>(
+    () =>
+      computeSuggestedParentAlerts({
+        institutionName,
+        alertRules,
+        currentUser,
+        teachers,
+        groups,
+        subjects,
+        students: visibleStudents,
+        assignments,
+        evaluationConfigs,
+        sessions,
+        sessionDetails,
+        taskGrades,
+        examGrades,
+        projectGrades,
+        portfolioGrades,
+        conductIncidents,
+        excludeDismissed: true
+      }),
+    [
+      institutionName,
+      alertRules,
+      currentUser,
+      teachers,
+      groups,
+      subjects,
+      visibleStudents,
+      assignments,
+      evaluationConfigs,
+      sessions,
+      sessionDetails,
+      taskGrades,
+      examGrades,
+      projectGrades,
+      portfolioGrades,
+      conductIncidents
+    ]
+  );
 
   const getStudentFullName = (st?: Student) =>
     st ? `${st.firstName} ${st.firstLastName} ${st.secondLastName || ''}`.trim() : 'el estudiante';
@@ -854,6 +569,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     if (prefill) {
       setFormIsManualMode(false);
       setFormHasCustomText(true);
+      setFormSourceSuggested({ id: prefill.id, signature: prefill.signature });
       setFormGroupId(prefill.group.id);
       setFormStudentId(prefill.student.id);
       setFormSubjectId(prefill.subject?.id || '');
@@ -866,6 +582,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     } else {
       setFormIsManualMode(true);
       setFormHasCustomText(false);
+      setFormSourceSuggested(null);
       const defaultGrp = groups[0];
       const defaultSt = visibleStudents.find(s => s.groupId === defaultGrp?.id) || visibleStudents[0];
       setFormGroupId(defaultGrp?.id || '');
@@ -948,7 +665,12 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     };
 
     await db.parentAlerts.add(newAlert);
+    if (formSourceSuggested) {
+      await markSuggestedSignalHandled(formSourceSuggested.id, formSourceSuggested.signature, false);
+      setFormSourceSuggested(null);
+    }
     await loadData();
+    if (onDataChanged) onDataChanged();
     setIsModalOpen(false);
     setActiveSubTab('HISTORY');
 
@@ -1094,6 +816,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       sentAt: nowIso
     };
     await db.parentAlerts.add(newAlert);
+    await markSuggestedSignalHandled(item.id, item.signature, false);
     await loadData();
     if (channel === 'WHATSAPP') {
       await triggerWhatsApp(newAlert);
@@ -1469,7 +1192,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', opacity: alertRules.absences.enabled ? 1 : 0.55 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
-                  <span>Alertar a partir de ausencias injustificadas:</span>
+                  <span>Alertar al acumular ausencias injustificadas ≥</span>
                   <input
                     type="number"
                     min={1}
@@ -1481,6 +1204,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     style={{ width: '74px', padding: '5px 8px', textAlign: 'center', fontWeight: 700 }}
                   />
                 </div>
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                  Son acumulables entre clases (ej. 3 ausencias en distintas fechas disparan la alerta).
+                </span>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
                   <span>Alertar a partir de tardías (0 = no alertar):</span>
                   <input
@@ -1533,7 +1259,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                 </label>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', opacity: alertRules.lowCotidiano.enabled ? 1 : 0.55 }}>
-                <label style={{ fontSize: '0.83rem' }}>Alertar si en una clase obtiene:</label>
+                <label style={{ fontSize: '0.83rem' }}>Contar clases donde obtiene:</label>
                 <select
                   disabled={!alertRules.lowCotidiano.enabled}
                   value={alertRules.lowCotidiano.maxLevel}
@@ -1544,8 +1270,21 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                   <option value={1}>Nivel 1 (Inicial) o 0 (No trabajó)</option>
                   <option value={0}>Solo Nivel 0 (No realizó / 0 puntos)</option>
                 </select>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Omite automáticamente los 0 que correspondan a ausencias justificadas.
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
+                  <span>Alertar al acumular cuántas clases bajas:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    disabled={!alertRules.lowCotidiano.enabled}
+                    value={alertRules.lowCotidiano.minLowCount ?? 3}
+                    onChange={e => setAlertRules(prev => ({ ...prev, lowCotidiano: { ...prev.lowCotidiano, minLowCount: Math.max(1, Number(e.target.value) || 1) } }))}
+                    className="input-field"
+                    style={{ width: '74px', padding: '5px 8px', textAlign: 'center', fontWeight: 700 }}
+                  />
+                </div>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  Acumulable (ej. 5 clases acumuladas con 1 o 0). Omite los 0 por ausencias justificadas.
                 </span>
               </div>
             </div>
@@ -1621,21 +1360,34 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                 </label>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', opacity: alertRules.lowExams.enabled ? 1 : 0.55 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
-                  <span>Alertar si saca nota menor a (sobre 100):</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={95}
-                    disabled={!alertRules.lowExams.enabled}
-                    value={alertRules.lowExams.minScore100}
-                    onChange={e => setAlertRules(prev => ({ ...prev, lowExams: { ...prev.lowExams, minScore100: Math.max(10, Math.min(95, Number(e.target.value) || 60)) } }))}
-                    className="input-field"
-                    style={{ width: '74px', padding: '5px 8px', textAlign: 'center', fontWeight: 700 }}
-                  />
-                </div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Ej: 60 alerta cualquier examen menor a 60/100; 70 alerta cualquier examen reprobado.
+                <label style={{ fontSize: '0.82rem' }}>¿Qué notas de examen alertar?</label>
+                <select
+                  disabled={!alertRules.lowExams.enabled}
+                  value={alertRules.lowExams.mode || 'BELOW_MIN'}
+                  onChange={e => setAlertRules(prev => ({ ...prev, lowExams: { ...prev.lowExams, mode: e.target.value as 'BELOW_MIN' | 'ALL_GRADED' } }))}
+                  className="input-field"
+                  style={{ width: '100%', padding: '7px 10px', fontSize: '0.83rem', fontWeight: 700 }}
+                >
+                  <option value="BELOW_MIN">Solo exámenes menores al mínimo</option>
+                  <option value="ALL_GRADED">Todos los exámenes calificados</option>
+                </select>
+                {(alertRules.lowExams.mode || 'BELOW_MIN') === 'BELOW_MIN' && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
+                    <span>Alertar si saca nota menor a (0-100):</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={95}
+                      disabled={!alertRules.lowExams.enabled}
+                      value={alertRules.lowExams.minScore100}
+                      onChange={e => setAlertRules(prev => ({ ...prev, lowExams: { ...prev.lowExams, minScore100: Math.max(10, Math.min(95, Number(e.target.value) || 60)) } }))}
+                      className="input-field"
+                      style={{ width: '74px', padding: '5px 8px', textAlign: 'center', fontWeight: 700 }}
+                    />
+                  </div>
+                )}
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  Podés alertar solo notas bajas (ej. &lt; 65 o &lt; 70) o avisar cada examen calificado.
                 </span>
               </div>
             </div>
@@ -1667,7 +1419,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', opacity: alertRules.lowAverage.enabled ? 1 : 0.55 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '0.83rem' }}>
-                  <span>Alertar si el promedio acumulado es menor a:</span>
+                  <span>Alertar si la proyección es menor a:</span>
                   <input
                     type="number"
                     min={10}
@@ -1679,9 +1431,27 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     style={{ width: '74px', padding: '5px 8px', textAlign: 'center', fontWeight: 700 }}
                   />
                 </div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Detecta estudiantes en riesgo académico global en cada materia.
-                </span>
+                <select
+                  disabled={!alertRules.lowAverage.enabled}
+                  value={alertRules.lowAverage.scope || 'BOTH'}
+                  onChange={e => setAlertRules(prev => ({ ...prev, lowAverage: { ...prev.lowAverage, scope: e.target.value as 'PERIOD' | 'ANNUAL' | 'BOTH' } }))}
+                  className="input-field"
+                  style={{ width: '100%', padding: '7px 10px', fontSize: '0.82rem', fontWeight: 700 }}
+                >
+                  <option value="BOTH">Proyección de Periodo y Anual</option>
+                  <option value="PERIOD">Solo proyección del Periodo</option>
+                  <option value="ANNUAL">Solo proyección Anual</option>
+                </select>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    disabled={!alertRules.lowAverage.enabled}
+                    checked={alertRules.lowAverage.requireExamAndTask !== false}
+                    onChange={e => setAlertRules(prev => ({ ...prev, lowAverage: { ...prev.lowAverage, requireExamAndTask: e.target.checked } }))}
+                    style={{ accentColor: '#4f46e5' }}
+                  />
+                  <span>Solo activar cuando ya haya al menos 1 examen y 1 tarea evaluada</span>
+                </label>
               </div>
             </div>
 
@@ -2084,6 +1854,15 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                       >
                         <Send size={14} />
                         <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void markSuggestedSignalHandled(item.id, item.signature, true)}
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: '#ef4444', padding: '6px 8px' }}
+                        title="Eliminar esta alerta (si vuelve a registrar otra ausencia o cambio mañana, volverá a generarse)"
+                      >
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   </div>

@@ -59,6 +59,7 @@ interface HeaderProps {
   onUserDataChanged?: () => void;
   onToggleSidebar?: () => void;
   isSidebarCollapsed?: boolean;
+  pendingAlertsCount?: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -74,7 +75,8 @@ export const Header: React.FC<HeaderProps> = ({
   isDeveloperPanelActive,
   onUserDataChanged,
   onToggleSidebar,
-  isSidebarCollapsed
+  isSidebarCollapsed,
+  pendingAlertsCount = 0
 }) => {
   const [isProfileModalOpen, setIsProfileModalOpen] = React.useState(false);
   const [profileAvatarUrl, setProfileAvatarUrl] = React.useState(currentUser.avatarUrl || '');
@@ -459,6 +461,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onToggleSidebar}
               className="btn btn-sm btn-secondary header-menu-btn"
               style={{
+                position: 'relative',
                 padding: '8px 11px',
                 borderRadius: '10px',
                 display: 'flex',
@@ -477,6 +480,27 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Menu size={19} />
               <span className="header-menu-label">Menú</span>
+              {pendingAlertsCount > 0 && (
+                <span
+                  style={{
+                    minWidth: '18px',
+                    height: '18px',
+                    padding: '0 5px',
+                    borderRadius: '999px',
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '0.68rem',
+                    fontWeight: 900,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxShadow: '0 2px 6px rgba(239, 68, 68, 0.45)'
+                  }}
+                  title={`${pendingAlertsCount} alerta(s) pendiente(s) por revisar`}
+                >
+                  {pendingAlertsCount}
+                </span>
+              )}
             </button>
           )}
 

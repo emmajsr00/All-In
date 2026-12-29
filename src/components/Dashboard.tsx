@@ -1693,6 +1693,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           examGrades={examGrades}
           projectGrades={projectGrades}
           portfolioGrades={portfolioGrades}
+          onDataChanged={onDataChanged}
         />
       )}
 
