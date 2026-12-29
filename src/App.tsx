@@ -294,7 +294,7 @@ export const App: React.FC = () => {
     setLoginAnimUserName(user.name);
     window.setTimeout(() => {
       setLoginAnimUserName(null);
-    }, prefersReduced ? 220 : 1650);
+    }, prefersReduced ? 220 : 2650);
   };
 
   const handleLogout = async () => {
@@ -341,7 +341,7 @@ export const App: React.FC = () => {
       setSelectedAssignment(null);
       setIsDeveloperPanelActive(false);
       setLogoutAnimUserName(null);
-    }, prefersReduced ? 220 : 1550);
+    }, prefersReduced ? 220 : 2500);
   };
 
   if (loading) {

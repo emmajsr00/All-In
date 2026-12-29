@@ -996,15 +996,15 @@ h3 {
 }
 
 .chalk-row-top {
-  animation: chalkEraseTop 1.5s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  animation: chalkEraseTop 2.4s cubic-bezier(0.45, 0, 0.55, 1) forwards;
 }
 
 .chalk-row-bottom {
-  animation: chalkEraseBottom 1.5s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  animation: chalkEraseBottom 2.4s cubic-bezier(0.45, 0, 0.55, 1) forwards;
 }
 
 .chalk-eraser-piece {
-  animation: eraserSweepBoard 1.5s cubic-bezier(0.42, 0, 0.58, 1) forwards;
+  animation: eraserSweepBoard 2.4s cubic-bezier(0.42, 0, 0.58, 1) forwards;
 }
 
 .chalk-dust {
@@ -1020,19 +1020,19 @@ h3 {
 .chalk-dust-1 {
   top: 38px;
   left: 30%;
-  animation: chalkDustPuff 0.75s ease-out 0.18s forwards;
+  animation: chalkDustPuff 1.05s ease-out 0.35s forwards;
 }
 
 .chalk-dust-2 {
   top: 46px;
   left: 65%;
-  animation: chalkDustPuff 0.75s ease-out 0.42s forwards;
+  animation: chalkDustPuff 1.05s ease-out 0.75s forwards;
 }
 
 .chalk-dust-3 {
   bottom: 42px;
   left: 42%;
-  animation: chalkDustPuff 0.8s ease-out 0.88s forwards;
+  animation: chalkDustPuff 1.1s ease-out 1.45s forwards;
 }
 
 @keyframes chalkboardOverlayIn {
@@ -1128,38 +1128,38 @@ h3 {
    ANIMACIÓN DE INICIO DE SESIÓN: "ESCRIBIENDO BIENVENIDA EN LA PIZARRA"
    ============================================================================ */
 .chalkboard-login-overlay {
-  animation: chalkboardLoginLife 1.65s ease-in-out forwards;
+  animation: chalkboardLoginLife 2.65s ease-in-out forwards;
 }
 
 .chalk-write-top {
-  animation: chalkWriteTop 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+  animation: chalkWriteTop 2.5s cubic-bezier(0.37, 0, 0.63, 1) forwards;
 }
 
 .chalk-write-bottom {
-  animation: chalkWriteBottom 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+  animation: chalkWriteBottom 2.5s cubic-bezier(0.37, 0, 0.63, 1) forwards;
 }
 
 .chalk-stick-piece {
-  animation: chalkStickWrite 1.55s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+  animation: chalkStickWrite 2.5s cubic-bezier(0.37, 0, 0.63, 1) forwards;
 }
 
 .chalk-write-dust-1 {
   top: 52px;
   left: 48%;
-  animation: chalkDustPuff 0.7s ease-out 0.25s forwards;
+  animation: chalkDustPuff 0.95s ease-out 0.45s forwards;
 }
 
 .chalk-write-dust-2 {
   bottom: 52px;
   left: 56%;
-  animation: chalkDustPuff 0.75s ease-out 0.85s forwards;
+  animation: chalkDustPuff 1s ease-out 1.35s forwards;
 }
 
 @keyframes chalkboardLoginLife {
   0% {
     opacity: 0;
   }
-  12%, 86% {
+  10%, 88% {
     opacity: 1;
   }
   100% {
@@ -1171,16 +1171,16 @@ h3 {
   0%, 6% {
     clip-path: inset(0 100% 0 0);
   }
-  44%, 100% {
+  40%, 100% {
     clip-path: inset(0 0 0 0);
   }
 }
 
 @keyframes chalkWriteBottom {
-  0%, 48% {
+  0%, 44% {
     clip-path: inset(0 100% 0 0);
   }
-  86%, 100% {
+  78%, 100% {
     clip-path: inset(0 0 0 0);
   }
 }
