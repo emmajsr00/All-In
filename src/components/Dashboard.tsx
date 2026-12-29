@@ -32,7 +32,8 @@ import {
   FileText,
   Building2,
   Edit3,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Star
 } from 'lucide-react';
 import type {
   User,
@@ -58,12 +59,14 @@ import { ConfirmModal } from './ConfirmModal';
 import { SectionReportModal } from './SectionReportModal';
 import { StudentAnimatedBackdrop } from './StudentAnimatedBackdrop';
 import { ParentAlertsView } from './ParentAlertsView';
+import { appConfirm, notifyToast } from '../lib/uiNotify';
 import { groupDaySchedulesIntoBlocks, findCurrentActiveBlock, type GroupedScheduleBlock } from '../utils/scheduleGrouping';
 
 interface DashboardProps {
   currentUser: User;
   currentInstitution: Institution;
   allInstitutions?: Institution[];
+  teachers?: User[];
   groups: Group[];
   subjects: Subject[];
   assignments: TeacherAssignment[];
@@ -89,6 +92,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   currentUser,
   currentInstitution,
   allInstitutions = [],
+  teachers = [],
   groups,
   subjects,
   assignments,
@@ -158,6 +162,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [groupSectionCode, setGroupSectionCode] = useState('');
   const [groupName, setGroupName] = useState('');
   const [groupSpecialty, setGroupSpecialty] = useState('');
+  const [groupIsGuide, setGroupIsGuide] = useState<boolean>(false);
   const [groupInstitutionId, setGroupInstitutionId] = useState<string>(currentInstitution.id);
   const [groupInstitutionName, setGroupInstitutionName] = useState<string>(currentInstitution.name);
   const [groupError, setGroupError] = useState<string | null>(null);
@@ -346,6 +351,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setGroupSectionCode('');
     setGroupName('');
     setGroupSpecialty('');
+    const alreadyHasGuideInInst = groups.some(
+      g => g.institutionId === currentInstitution.id && g.guideTeacherId === currentUser.id
+    );
+    setGroupIsGuide(!alreadyHasGuideInInst);
     setGroupInstitutionId(currentInstitution.id);
     setGroupInstitutionName(currentInstitution.name);
     setGroupError(null);
@@ -358,11 +367,45 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setGroupSectionCode(grp.sectionCode);
     setGroupName(grp.groupName || '');
     setGroupSpecialty(grp.specialty || '');
+    setGroupIsGuide(grp.guideTeacherId === currentUser.id);
     setGroupInstitutionId(grp.institutionId || currentInstitution.id);
     const instObj = allInstitutions.find(i => i.id === grp.institutionId);
     setGroupInstitutionName(instObj?.name || grp.institutionName || currentInstitution.name);
     setGroupError(null);
     setIsAddGroupOpen(true);
+  };
+
+  // Alternar Sección Guía en Espacio Independiente (Regla: máximo 1 sección guía por colegio)
+  const handleToggleIndependentGuideSection = async (grp: Group) => {
+    if (!isIndependent) return;
+    const isCurrentlyGuide = grp.guideTeacherId === currentUser.id;
+    if (isCurrentlyGuide) {
+      await db.groups.update(grp.id, { guideTeacherId: undefined });
+      notifyToast(`Se quitó la marca de Sección Guía de la Sección ${grp.sectionCode}.`, 'info', 'Sección Guía');
+      if (onDataChanged) onDataChanged();
+      return;
+    }
+
+    const otherGuide = groups.find(
+      g => g.id !== grp.id && g.institutionId === grp.institutionId && g.guideTeacherId === currentUser.id
+    );
+    if (otherGuide) {
+      const okSwap = await appConfirm(
+        `Ya tienes la Sección ${otherGuide.sectionCode} marcada como tu Sección Guía en esta institución.\n\nSolo puedes tener 1 Sección Guía por colegio. ¿Deseas cambiar tu Sección Guía a la Sección ${grp.sectionCode}?`,
+        {
+          title: 'Cambiar Sección Guía',
+          confirmLabel: 'Sí, cambiar guía',
+          cancelLabel: 'Cancelar',
+          variant: 'warning'
+        }
+      );
+      if (!okSwap) return;
+      await db.groups.update(otherGuide.id, { guideTeacherId: undefined });
+    }
+
+    await db.groups.update(grp.id, { guideTeacherId: currentUser.id });
+    notifyToast(`La Sección ${grp.sectionCode} ahora es tu Sección Guía.`, 'success', 'Sección Guía actualizada');
+    if (onDataChanged) onDataChanged();
   };
 
   // Crear o Editar Sección / Grupo (Docente Independiente)
@@ -397,6 +440,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
           ? Number(inferredMatch[1])
           : 7;
 
+    // Regla 4 (Espacio Independiente): máximo 1 Sección Guía por colegio
+    if (groupIsGuide) {
+      const otherGuide = groups.find(
+        g => g.id !== editingGroupId && g.institutionId === targetInstId && g.guideTeacherId === currentUser.id
+      );
+      if (otherGuide) {
+        const okSwap = await appConfirm(
+          `Ya tienes la Sección ${otherGuide.sectionCode} como tu Sección Guía en esta institución.\n\n¿Deseas mover tu Sección Guía a la Sección ${code}?`,
+          {
+            title: 'Cambiar Sección Guía',
+            confirmLabel: 'Sí, cambiar guía',
+            cancelLabel: 'Cancelar',
+            variant: 'warning'
+          }
+        );
+        if (!okSwap) return;
+        await db.groups.update(otherGuide.id, { guideTeacherId: undefined });
+      }
+    }
+
     if (editingGroupId) {
       await db.groups.update(editingGroupId, {
         institutionId: targetInstId,
@@ -404,13 +467,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
         grade: finalGrade,
         sectionCode: code,
         groupName: groupName.trim() || undefined,
-        specialty: groupSpecialty.trim() || undefined
+        specialty: groupSpecialty.trim() || undefined,
+        guideTeacherId: groupIsGuide ? currentUser.id : undefined
       });
       setIsAddGroupOpen(false);
       setEditingGroupId(null);
       setGroupSectionCode('');
       setGroupName('');
       setGroupSpecialty('');
+      setGroupIsGuide(false);
       if (onDataChanged) onDataChanged();
       return;
     }
@@ -424,7 +489,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       groupName: groupName.trim() || undefined,
       year: 2026,
       specialty: groupSpecialty.trim() || undefined,
-      guideTeacherId: currentUser.id
+      guideTeacherId: groupIsGuide ? currentUser.id : undefined
     };
 
     await db.groups.add(newGroup);
@@ -433,6 +498,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setGroupSectionCode('');
     setGroupName('');
     setGroupSpecialty('');
+    setGroupIsGuide(false);
     setStudentManagingGroupId(newGroup.id);
     if (onDataChanged) onDataChanged();
   };
@@ -747,7 +813,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     ? groups.filter(
       g =>
         g.institutionId === currentInstitution.id &&
-        (g.guideTeacherId === currentUser.id || userAssignments.some(a => a.groupId === g.id))
+        (currentInstitution.ownerTeacherId === currentUser.id ||
+          !g.guideTeacherId ||
+          g.guideTeacherId === currentUser.id ||
+          userAssignments.some(a => a.groupId === g.id))
     )
     : groups.filter(g => g.institutionId === currentInstitution.id);
 
@@ -781,10 +850,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
     return true;
   });
 
-  // Secciones base del docente
+  // Secciones base del docente (incluyendo siempre su Sección Guía)
   const allTeacherSections = isIndependent
     ? myGroups
-    : groups.filter(g => userAssignments.some(a => a.groupId === g.id));
+    : groups.filter(g => g.guideTeacherId === currentUser.id || userAssignments.some(a => a.groupId === g.id));
 
   // Instituciones únicas presentes en las secciones del docente
   const availableInstitutionsInSections = Array.from(
@@ -849,6 +918,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
 
     return true;
+  }).sort((a, b) => {
+    const aGuide = a.guideTeacherId === currentUser.id ? 0 : 1;
+    const bGuide = b.guideTeacherId === currentUser.id ? 0 : 1;
+    if (aGuide !== bGuide) return aGuide - bGuide;
+    return a.sectionCode.localeCompare(b.sectionCode, 'es', { numeric: true });
   });
 
   return (
@@ -1599,11 +1673,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
           institutionName={currentInstitution.name}
           institutionLogoUrl={currentInstitution.logoUrl}
           currentUser={currentUser}
-          teachers={[currentUser]}
+          teachers={teachers.length > 0 ? teachers : [currentUser]}
           groups={allTeacherSections}
-          subjects={mySubjects}
+          subjects={isIndependent ? mySubjects : subjects}
           students={students}
-          assignments={userAssignments}
+          assignments={
+            isIndependent
+              ? userAssignments
+              : assignments.filter(
+                  a =>
+                    a.teacherId === currentUser.id ||
+                    allTeacherSections.some(g => g.id === a.groupId && g.guideTeacherId === currentUser.id)
+                )
+          }
           evaluationConfigs={evaluationConfigs}
           sessions={sessions}
           sessionDetails={sessionDetails}
@@ -1902,7 +1984,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     className="glass-panel hover-lift"
                     style={{
                       padding: '22px',
-                      border: '1px solid var(--border-subtle)',
+                      border: isGuia ? '1.5px solid rgba(245, 158, 11, 0.55)' : '1px solid var(--border-subtle)',
+                      boxShadow: isGuia ? '0 8px 24px -8px rgba(245, 158, 11, 0.22)' : undefined,
                       borderRadius: '16px',
                       display: 'flex',
                       flexDirection: 'column',
@@ -1943,9 +2026,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             Año {grp.year}
                           </span>
                           {isGuia && (
-                            <span className="badge" style={{ background: 'rgba(124, 58, 237, 0.15)', color: '#7c3aed', fontSize: '0.75rem' }}>
-                              Docente Guía
+                            <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', border: '1px solid rgba(245, 158, 11, 0.4)', fontSize: '0.74rem', fontWeight: 800 }}>
+                              <Star size={12} fill="#f59e0b" color="#f59e0b" />
+                              Mi Sección Guía
                             </span>
+                          )}
+                          {isIndependent && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleToggleIndependentGuideSection(grp);
+                              }}
+                              className="btn btn-ghost btn-sm"
+                              style={{
+                                padding: '3px 8px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                color: isGuia ? '#d97706' : 'var(--text-muted)',
+                                border: '1px dashed var(--border-subtle)'
+                              }}
+                              title={isGuia ? 'Quitar marca de Sección Guía' : 'Marcar como mi Sección Guía en este colegio (máx. 1)'}
+                            >
+                              <Star size={12} fill={isGuia ? '#f59e0b' : 'none'} color={isGuia ? '#f59e0b' : 'currentColor'} />
+                              <span>{isGuia ? 'Quitar Guía' : 'Marcar Guía'}</span>
+                            </button>
                           )}
                         </div>
 
@@ -2641,6 +2746,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Interruptor: Marcar como Sección Guía en Espacio Independiente */}
+              <label style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                background: groupIsGuide ? 'rgba(245, 158, 11, 0.12)' : 'var(--bg-surface)',
+                border: groupIsGuide ? '1.5px solid rgba(245, 158, 11, 0.45)' : '1px solid var(--border-subtle)',
+                cursor: 'pointer'
+              }}>
+                <input
+                  type="checkbox"
+                  checked={groupIsGuide}
+                  onChange={e => setGroupIsGuide(e.target.checked)}
+                  style={{ marginTop: '3px', accentColor: '#f59e0b', width: '16px', height: '16px' }}
+                />
+                <div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Star size={14} color="#f59e0b" fill={groupIsGuide ? '#f59e0b' : 'none'} />
+                    <span>Marcar como mi Sección Guía</span>
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                    Regla: máximo 1 Sección Guía por institución. En modo independiente solo gestionás tus propias materias.
+                  </div>
+                </div>
+              </label>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
                 <button type="button" onClick={() => setIsAddGroupOpen(false)} className="btn btn-secondary btn-sm">

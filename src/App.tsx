@@ -870,6 +870,7 @@ export const App: React.FC = () => {
               currentUser={currentUser}
               currentInstitution={currentInstitution}
               allInstitutions={allInstitutions}
+              teachers={institutionTeachers}
               groups={
                 currentInstitution?.type === 'INDEPENDENT' ||
                   currentUser.institutionId === 'inst-indep-01' ||

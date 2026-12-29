@@ -37,7 +37,8 @@ import {
   Phone,
   Image,
   Globe,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Star
 } from 'lucide-react';
 import type {
   Group,
@@ -59,6 +60,7 @@ import type {
 } from '../types';
 import { db } from '../db';
 import { queryCostaRicaId } from '../utils/crIdentification';
+import { appConfirm, notifyToast } from '../lib/uiNotify';
 import { AddStudentModal } from './AddStudentModal';
 import { EditStudentModal } from './EditStudentModal';
 import { ImportStudentsModal } from './ImportStudentsModal';
@@ -534,6 +536,27 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
       return;
     }
 
+    // Regla: máximo 1 Sección Guía por docente en este colegio
+    if (groupGuideTeacherId) {
+      const existingGuideGroup = groups.find(
+        g => g.institutionId === institutionId && g.guideTeacherId === groupGuideTeacherId
+      );
+      if (existingGuideGroup) {
+        const tchName = teachers.find(t => t.id === groupGuideTeacherId)?.name || 'Este docente';
+        const okMove = await appConfirm(
+          `${tchName} ya es ${isUniv ? 'Prof. Coordinador' : 'Docente Guía'} de ${existingGuideGroup.groupName || `${unitSingular} ${existingGuideGroup.sectionCode}`}.\n\nCada docente puede tener 1 Sección Guía por colegio. ¿Deseas mover su Sección Guía a ${isUniv ? (groupName.trim() || code) : `${unitSingular} ${code}`}?`,
+          {
+            title: 'Cambiar Sección Guía',
+            confirmLabel: 'Sí, mover aquí',
+            cancelLabel: 'Cancelar',
+            variant: 'warning'
+          }
+        );
+        if (!okMove) return;
+        await db.groups.update(existingGuideGroup.id, { guideTeacherId: undefined });
+      }
+    }
+
     const newGroup: Group = {
       id: `grp-${Date.now()}`,
       institutionId,
@@ -551,6 +574,43 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
     setGroupName('');
     setGroupSpecialty('');
     setGroupGuideTeacherId('');
+    if (onDataChanged) onDataChanged();
+  };
+
+  // Asignar o cambiar Docente Guía en una sección existente (Regla: 1 sección guía por docente por colegio)
+  const handleChangeGroupGuideTeacher = async (grp: Group, nextTeacherId: string) => {
+    const cleanId = nextTeacherId.trim();
+    if ((grp.guideTeacherId || '') === cleanId) return;
+
+    if (cleanId) {
+      const existingGuideGroup = groups.find(
+        g => g.id !== grp.id && g.institutionId === grp.institutionId && g.guideTeacherId === cleanId
+      );
+      if (existingGuideGroup) {
+        const tchName = teachers.find(t => t.id === cleanId)?.name || 'Este docente';
+        const okMove = await appConfirm(
+          `${tchName} ya es Docente Guía de ${existingGuideGroup.groupName || `${unitSingular} ${existingGuideGroup.sectionCode}`}.\n\nCada docente puede tener 1 Sección Guía por colegio. ¿Deseas cambiar su Sección Guía a ${grp.groupName || `${unitSingular} ${grp.sectionCode}`}?`,
+          {
+            title: 'Reasignar Sección Guía',
+            confirmLabel: 'Sí, cambiar guía',
+            cancelLabel: 'Cancelar',
+            variant: 'warning'
+          }
+        );
+        if (!okMove) return;
+        await db.groups.update(existingGuideGroup.id, { guideTeacherId: undefined });
+      }
+    }
+
+    await db.groups.update(grp.id, { guideTeacherId: cleanId || undefined });
+    const assignedName = cleanId ? teachers.find(t => t.id === cleanId)?.name : null;
+    notifyToast(
+      assignedName
+        ? `${assignedName} ahora es Docente Guía de ${grp.groupName || `${unitSingular} ${grp.sectionCode}`}.`
+        : `Se quitó el Docente Guía de ${grp.groupName || `${unitSingular} ${grp.sectionCode}`}.`,
+      'success',
+      'Sección Guía actualizada'
+    );
     if (onDataChanged) onDataChanged();
   };
 
@@ -1327,11 +1387,39 @@ export const DirectorView: React.FC<DirectorViewProps> = ({
                               {isUniversity ? `Carrera: ${grp.specialty}` : grp.specialty}
                             </div>
                           )}
-                          {guideTeacher && (
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              {isUniversity ? 'Prof. Coordinador:' : 'Docente Guía:'} <strong style={{ color: 'var(--text-main)' }}>{guideTeacher.name}</strong>
-                            </div>
-                          )}
+                          {/* Selector directo de Docente Guía por sección (Regla: 1 por colegio por docente) */}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                            <Star size={13} color={guideTeacher ? '#f59e0b' : 'var(--text-muted)'} fill={guideTeacher ? '#f59e0b' : 'none'} />
+                            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                              {isUniversity ? 'Coordinador:' : 'Guía:'}
+                            </span>
+                            <select
+                              value={grp.guideTeacherId || ''}
+                              onChange={e => void handleChangeGroupGuideTeacher(grp, e.target.value)}
+                              style={{
+                                fontSize: '0.76rem',
+                                fontWeight: 700,
+                                padding: '3px 8px',
+                                borderRadius: '8px',
+                                border: guideTeacher ? '1px solid rgba(245, 158, 11, 0.45)' : '1px solid var(--border-subtle)',
+                                background: guideTeacher ? 'rgba(245, 158, 11, 0.1)' : 'var(--bg-surface)',
+                                color: 'var(--text-main)',
+                                maxWidth: '210px',
+                                cursor: 'pointer'
+                              }}
+                              title="Asignar o cambiar el Docente Guía de esta sección (máximo 1 sección guía por docente en este colegio)"
+                            >
+                              <option value="">-- Sin guía asignado --</option>
+                              {visibleTeachers.map(t => {
+                                const otherGuide = groups.find(g => g.id !== grp.id && g.institutionId === grp.institutionId && g.guideTeacherId === t.id);
+                                return (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name}{otherGuide ? ` (Guía ${otherGuide.sectionCode})` : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
                         </div>
 
                         {/* Botones de acción rápida sobre la sección */}

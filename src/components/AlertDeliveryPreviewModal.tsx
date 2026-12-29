@@ -27,6 +27,8 @@ export interface AlertPreviewPayload {
   guardianContact?: string;
   guardianEmail?: string;
   ccEmail?: string;
+  guideTeacherName?: string;
+  guideTeacherEmail?: string;
   category: ParentAlertCategory;
   priority: ParentAlertPriority;
   title: string;
@@ -73,9 +75,20 @@ export const AlertDeliveryPreviewModal: React.FC<AlertDeliveryPreviewModalProps>
     minute: '2-digit'
   });
 
+  const combinedCcAddresses = Array.from(
+    new Set(
+      [
+        ...(preview.ccEmail ? preview.ccEmail.split(',') : []),
+        ...(preview.guideTeacherEmail ? [preview.guideTeacherEmail] : [])
+      ]
+        .map(e => e.trim())
+        .filter(Boolean)
+    )
+  );
+
   const handleOpenGmailWeb = () => {
     const to = (preview.guardianEmail || '').trim();
-    const cc = (preview.ccEmail || '').trim();
+    const cc = combinedCcAddresses.join(',');
     const su = `[${preview.institutionName}] ${preview.title}`;
     const body = preview.message;
     const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}${cc ? `&cc=${encodeURIComponent(cc)}` : ''}&su=${encodeURIComponent(su)}&body=${encodeURIComponent(body)}`;
@@ -282,20 +295,46 @@ export const AlertDeliveryPreviewModal: React.FC<AlertDeliveryPreviewModalProps>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
                   <span style={{ color: '#64748b', fontWeight: 700, minWidth: '46px' }}>CC:</span>
-                  <span
-                    style={{
-                      background: '#e0f2fe',
-                      color: '#0369a1',
-                      padding: '1px 8px',
-                      borderRadius: '6px',
-                      fontFamily: 'monospace',
-                      fontSize: '0.74rem',
-                      fontWeight: 700
-                    }}
-                  >
-                    {preview.ccEmail || 'Correo institucional / administrativo'}
+                  {combinedCcAddresses.length > 0 ? (
+                    combinedCcAddresses.map(emailAddr => {
+                      const isGuideMail =
+                        Boolean(preview.guideTeacherEmail) &&
+                        emailAddr.toLowerCase() === preview.guideTeacherEmail!.trim().toLowerCase();
+                      return (
+                        <span
+                          key={emailAddr}
+                          style={{
+                            background: isGuideMail ? '#fef3c7' : '#e0f2fe',
+                            color: isGuideMail ? '#b45309' : '#0369a1',
+                            padding: '1px 8px',
+                            borderRadius: '6px',
+                            fontFamily: 'monospace',
+                            fontSize: '0.74rem',
+                            fontWeight: 700
+                          }}
+                        >
+                          {isGuideMail ? `⭐ Guía: ${emailAddr}` : emailAddr}
+                        </span>
+                      );
+                    })
+                  ) : (
+                    <span
+                      style={{
+                        background: '#e0f2fe',
+                        color: '#0369a1',
+                        padding: '1px 8px',
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontSize: '0.74rem',
+                        fontWeight: 700
+                      }}
+                    >
+                      Correo institucional / administrativo
+                    </span>
+                  )}
+                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                    ({preview.guideTeacherEmail ? 'Admin + Docente Guía' : 'Copia obligatoria'})
                   </span>
-                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(Copia obligatoria)</span>
                 </div>
                 <div style={{ fontSize: '0.72rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '5px', marginTop: '2px' }}>
                   <Calendar size={12} /> {formattedDate} • {formattedTime}

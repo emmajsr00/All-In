@@ -328,6 +328,46 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
 
   const effectiveAdminCcEmail = (alertRules.channels?.ccEmail?.trim() || institutionEmail || '').trim();
 
+  // Resolver Profesor Guía de una sección y construir lista combinada de CC (Admin + Docente Guía)
+  const getGuideTeacherForGroup = (groupId?: string): User | undefined => {
+    if (!groupId) return undefined;
+    const grp = groups.find(g => g.id === groupId);
+    if (!grp?.guideTeacherId) return undefined;
+    if (grp.guideTeacherId === currentUser.id) return currentUser;
+    return teachers.find(t => t.id === grp.guideTeacherId);
+  };
+
+  const getCombinedCcForGroup = (groupId?: string, extraCcRaw?: string) => {
+    const guideTeacher = getGuideTeacherForGroup(groupId);
+    const guideCc = (guideTeacher?.email || '').trim();
+    const rawItems: string[] = [];
+    if (extraCcRaw) {
+      extraCcRaw.split(',').forEach(part => {
+        const clean = part.trim();
+        if (clean) rawItems.push(clean);
+      });
+    }
+    if (effectiveAdminCcEmail) rawItems.push(effectiveAdminCcEmail);
+    if (guideCc) rawItems.push(guideCc);
+
+    const seen = new Set<string>();
+    const ccList: string[] = [];
+    for (const addr of rawItems) {
+      const lower = addr.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        ccList.push(addr);
+      }
+    }
+    return {
+      adminCc: effectiveAdminCcEmail,
+      guideTeacher,
+      guideCc,
+      ccList,
+      ccJoined: ccList.join(', ')
+    };
+  };
+
   const handleSaveRules = async (rulesToSave: ParentAlertAutoRules) => {
     setAlertRules(rulesToSave);
     await db.institutions.update(institutionId, { alertRules: rulesToSave });
@@ -630,14 +670,15 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const getGuardianGreeting = (st?: Student) =>
     st?.guardianName ? `Estimado(a) ${st.guardianName}` : 'Estimado padre, madre o encargado(a)';
 
-  // Plantillas rápidas al crear alerta manual
+  // Plantillas rápidas al crear alerta manual (con atribución clara si el Docente Guía alerta sobre la materia de otro profesor)
   const buildTemplateMessage = (
     cat: ParentAlertCategory,
     st?: Student,
     grp?: Group,
     sub?: Subject,
     senderName?: string,
-    senderEmail?: string
+    senderEmail?: string,
+    guideContext?: { isGuideCreatingForOther: boolean; guideName: string; subjectTeacherName: string }
   ) => {
     const fullName = getStudentFullName(st);
     const greeting = getGuardianGreeting(st);
@@ -645,61 +686,97 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     const subLabel = sub ? ` en ${sub.name}` : '';
     const signName = senderName || currentUser.name;
     const signEmailLine = senderEmail ? `\nCorreo docente: ${senderEmail}` : '';
-    const signature = `Atentamente,\n${signName}${signEmailLine}`;
+    const guideAttributionIntro =
+      guideContext?.isGuideCreatingForOther && sub
+        ? `${guideContext.guideName} (Docente Guía de ${secLabel}) ha creado esta alerta correspondiente a la materia ${sub.name} (a cargo de ${guideContext.subjectTeacherName}). `
+        : '';
+    const signature = guideContext?.isGuideCreatingForOther && sub
+      ? `Atentamente,\n${guideContext.guideName} (Docente Guía)\nMateria: ${sub.name} — Docente a cargo: ${guideContext.subjectTeacherName}${signEmailLine}`
+      : `Atentamente,\n${signName}${signEmailLine}`;
 
     switch (cat) {
       case 'ABSENCE':
         return {
           title: `Aviso de Ausencias / Tardías${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nLe informamos desde ${institutionName} que ${fullName} (${secLabel}) presenta ausencias o tardías recientes${subLabel}. Agradecemos su comunicación y respaldo para mantener una asistencia regular.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Le informamos desde ${institutionName} que ${fullName} (${secLabel}) presenta ausencias o tardías recientes${subLabel}. Agradecemos su comunicación y respaldo para mantener una asistencia regular.\n\n${signature}`
         };
       case 'LOW_COTIDIANO':
         return {
           title: `Aviso de Trabajo Cotidiano${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nLe informamos desde ${institutionName} que ${fullName} (${secLabel}) obtuvo un desempeño bajo en el trabajo cotidiano en clase${subLabel}. Agradecemos conversar en el hogar para reforzar el trabajo diario.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Le informamos desde ${institutionName} que ${fullName} (${secLabel}) obtuvo un desempeño bajo en el trabajo cotidiano en clase${subLabel}. Agradecemos conversar en el hogar para reforzar el trabajo diario.\n\n${signature}`
         };
       case 'MISSING_TASK':
         return {
           title: `Aviso de Tareas sin Entregar${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nLe comunicamos desde ${institutionName} que ${fullName} (${secLabel}) no entregó una tarea asignada${subLabel}. Agradecemos su apoyo para verificar el cumplimiento de trabajos extraclase.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Le comunicamos desde ${institutionName} que ${fullName} (${secLabel}) no entregó una tarea asignada${subLabel}. Agradecemos su apoyo para verificar el cumplimiento de trabajos extraclase.\n\n${signature}`
         };
       case 'LOW_EXAM':
         return {
           title: `Aviso de Evaluación / Examen Bajo${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nDesde ${institutionName} le comunicamos que ${fullName} (${secLabel}) obtuvo una calificación baja en una evaluación${subLabel}. Quedamos atentos para coordinar apoyo académico.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Desde ${institutionName} le comunicamos que ${fullName} (${secLabel}) obtuvo una calificación baja en una evaluación${subLabel}. Quedamos atentos para coordinar apoyo académico.\n\n${signature}`
         };
       case 'LOW_GRADE':
         return {
           title: `Seguimiento de Promedio Académico${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nDesde ${institutionName} le comunicamos que ${fullName} (${secLabel}) requiere refuerzo académico${subLabel}. Quedamos a su disposición para coordinar un plan de mejora.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Desde ${institutionName} le comunicamos que ${fullName} (${secLabel}) requiere refuerzo académico${subLabel}. Quedamos a su disposición para coordinar un plan de mejora.\n\n${signature}`
         };
       case 'CONDUCT':
         return {
           title: 'Notificación de Conducta / Convivencia',
-          message: `${greeting}:\n\nLe informamos respetuosamente desde ${institutionName} sobre una situación de convivencia escolar relacionada con ${fullName} (${secLabel}). Agradecemos ponerse en contacto con la institución.\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Le informamos respetuosamente desde ${institutionName} sobre una situación de convivencia escolar relacionada con ${fullName} (${secLabel}). Agradecemos ponerse en contacto con la institución.\n\n${signature}`
         };
       case 'CONGRATULATION':
         return {
           title: `Felicitación por Excelente Desempeño${sub ? ` — ${sub.name}` : ''}`,
-          message: `${greeting}:\n\nNos complace felicitar a ${fullName} (${secLabel}) por su excelente esfuerzo, responsabilidad y desempeño destacado${subLabel} en ${institutionName}. ¡Sigan adelante!\n\n${signature}`
+          message: `${greeting}:\n\n${guideAttributionIntro}Nos complace felicitar a ${fullName} (${secLabel}) por su excelente esfuerzo, responsabilidad y desempeño destacado${subLabel} en ${institutionName}. ¡Sigan adelante!\n\n${signature}`
         };
       default:
         return {
-          title: 'Citación / Comunicado Oficial al Hogar',
-          message: `${greeting}:\n\nPor medio de la presente, desde ${institutionName} solicitamos amablemente su atención con respecto a ${fullName} (${secLabel}). Por favor confirmar recibido.\n\n${signature}`
+          title: `Citación / Comunicado Oficial al Hogar${sub ? ` — ${sub.name}` : ''}`,
+          message: `${greeting}:\n\n${guideAttributionIntro}Por medio de la presente, desde ${institutionName} solicitamos amablemente su atención con respecto a ${fullName} (${secLabel})${subLabel}. Por favor confirmar recibido.\n\n${signature}`
         };
     }
   };
 
-  const resolveSenderForGroupSubject = (gid: string, sid: string): { name: string; email: string } => {
+  const resolveSenderForGroupSubject = (
+    gid: string,
+    sid: string
+  ): {
+    name: string;
+    email: string;
+    isGuideCreatingForOther: boolean;
+    subjectTeacherName?: string;
+    subjectTeacherEmail?: string;
+  } => {
+    const grp = groups.find(g => g.id === gid);
+    const isCurrentUserGuide = Boolean(grp?.guideTeacherId && grp.guideTeacherId === currentUser.id);
     if (gid && sid) {
       const matchedAsg = assignments.find(a => a.groupId === gid && a.subjectId === sid);
       if (matchedAsg) {
-        const tch = teachers.find(t => t.id === matchedAsg.teacherId) || (matchedAsg.teacherId === currentUser.id ? currentUser : undefined);
-        if (tch) return { name: tch.name, email: tch.email || '' };
+        const tch =
+          teachers.find(t => t.id === matchedAsg.teacherId) ||
+          (matchedAsg.teacherId === currentUser.id ? currentUser : undefined);
+        if (tch) {
+          if (isCurrentUserGuide && tch.id !== currentUser.id) {
+            return {
+              name: `${currentUser.name} (Docente Guía • Materia de ${tch.name})`,
+              email: currentUser.email || tch.email || '',
+              isGuideCreatingForOther: true,
+              subjectTeacherName: tch.name,
+              subjectTeacherEmail: tch.email || ''
+            };
+          }
+          return {
+            name: tch.name,
+            email: tch.email || '',
+            isGuideCreatingForOther: false,
+            subjectTeacherName: tch.name,
+            subjectTeacherEmail: tch.email || ''
+          };
+        }
       }
     }
-    return { name: currentUser.name, email: currentUser.email || '' };
+    return { name: currentUser.name, email: currentUser.email || '', isGuideCreatingForOther: false };
   };
 
   const syncManualAlertText = (params: {
@@ -731,7 +808,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
         nextGrp,
         nextSub,
         resolved.name,
-        resolved.email
+        resolved.email,
+        resolved.isGuideCreatingForOther && resolved.subjectTeacherName
+          ? {
+              isGuideCreatingForOther: true,
+              guideName: currentUser.name,
+              subjectTeacherName: resolved.subjectTeacherName
+            }
+          : undefined
       );
       setFormTitle(tpl.title);
       setFormMessage(tpl.message);
@@ -805,6 +889,31 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   const selectedFormStudent = visibleStudents.find(s => s.id === formStudentId);
   const selectedFormGroup = groups.find(g => g.id === formGroupId);
   const selectedFormSubject = subjects.find(s => s.id === formSubjectId);
+  const selectedFormCc = getCombinedCcForGroup(formGroupId);
+  const selectedFormResolvedSender = resolveSenderForGroupSubject(formGroupId, formSubjectId);
+  const modalSubjectOptions = useMemo(() => {
+    const groupAsgs = assignments.filter(a => a.groupId === formGroupId);
+    if (groupAsgs.length === 0) {
+      return subjects.map(s => ({ id: s.id, label: s.name }));
+    }
+    const seen = new Set<string>();
+    const opts: { id: string; label: string }[] = [];
+    groupAsgs.forEach(asg => {
+      if (seen.has(asg.subjectId)) return;
+      seen.add(asg.subjectId);
+      const sub = subjects.find(s => s.id === asg.subjectId);
+      if (!sub) return;
+      const tch = teachers.find(t => t.id === asg.teacherId) || (asg.teacherId === currentUser.id ? currentUser : undefined);
+      const suffix =
+        asg.teacherId === currentUser.id
+          ? ' (Tu materia)'
+          : tch
+            ? ` — ${tch.name}`
+            : '';
+      opts.push({ id: sub.id, label: `${sub.name}${suffix}` });
+    });
+    return opts;
+  }, [assignments, formGroupId, subjects, teachers, currentUser]);
 
   const handleSaveAlert = async (sendMode: 'PENDING' | 'WHATSAPP' | 'EMAIL') => {
     if (!formStudentId || !formGroupId || !formTitle.trim() || !formMessage.trim()) {
@@ -813,6 +922,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     }
 
     const st = visibleStudents.find(s => s.id === formStudentId);
+    const { ccJoined } = getCombinedCcForGroup(formGroupId);
     const nowIso = new Date().toISOString();
     const newAlert: ParentAlert = {
       id: `palert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -823,7 +933,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       createdByUserId: currentUser.id,
       createdByName: formSenderName || currentUser.name,
       senderEmail: formSenderEmail.trim() || currentUser.email || undefined,
-      ccEmail: effectiveAdminCcEmail || undefined,
+      ccEmail: ccJoined || undefined,
       category: formCategory,
       priority: formPriority,
       status: sendMode === 'PENDING' ? 'PENDING' : 'SENT',
@@ -867,7 +977,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
 
   const triggerEmail = async (alertItem: ParentAlert): Promise<boolean> => {
     const to = (alertItem.guardianEmail || '').trim();
-    const adminCc = (alertItem.ccEmail || effectiveAdminCcEmail || '').trim();
+    const { adminCc, ccList: baseCcList } = getCombinedCcForGroup(alertItem.groupId, alertItem.ccEmail);
 
     if (!to) {
       notifyToast('Este estudiante no tiene correo del padre o encargado registrado en el padrón.', 'warning', 'Falta correo del encargado');
@@ -885,16 +995,22 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       }
     }
 
-    const ccList: string[] = [];
-    // Siempre en copia obligatoria: correo administrativo / institucional
-    if (adminCc) ccList.push(adminCc);
-    // Si el envío se dispara desde otro usuario distinto al docente de la materia (ej. Dirección), copiamos al docente
+    const ccList: string[] = [...baseCcList];
+    // Si el envío se dispara desde otro usuario distinto al docente de la materia (ej. Dirección o Guía), copiamos al docente de la materia si tiene correo
     if (
       alertItem.senderEmail?.trim() &&
       alertItem.senderEmail.trim().toLowerCase() !== (currentUser.email || '').trim().toLowerCase() &&
       !ccList.some(e => e.toLowerCase() === alertItem.senderEmail!.trim().toLowerCase())
     ) {
       ccList.push(alertItem.senderEmail.trim());
+    }
+    if (alertItem.groupId && alertItem.subjectId) {
+      const matchedAsg = assignments.find(a => a.groupId === alertItem.groupId && a.subjectId === alertItem.subjectId);
+      const subjTch = matchedAsg ? teachers.find(t => t.id === matchedAsg.teacherId) : undefined;
+      const subjTchEmail = (subjTch?.email || '').trim();
+      if (subjTchEmail && !ccList.some(e => e.toLowerCase() === subjTchEmail.toLowerCase())) {
+        ccList.push(subjTchEmail);
+      }
     }
 
     const st = visibleStudents.find(s => s.id === alertItem.studentId);
@@ -920,15 +1036,16 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
     });
 
     if (serverRes.ok) {
+      const savedCc = ccList.join(', ');
       await db.parentAlerts.update(alertItem.id, {
         status: 'SENT',
         sentVia: 'EMAIL',
-        ccEmail: adminCc || alertItem.ccEmail,
+        ccEmail: savedCc || alertItem.ccEmail,
         sentAt: new Date().toISOString()
       });
       await loadData();
       notifyToast(
-        `Correo enviado a ${to}${adminCc ? ` (con copia CC a ${adminCc})` : ''}.`,
+        `Correo enviado a ${to}${savedCc ? ` (con copia CC a ${savedCc})` : ''}.`,
         'success',
         'Correo enviado'
       );
@@ -953,6 +1070,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
 
   const handleQuickSendSuggested = async (item: SuggestedAlertItem, channel: 'WHATSAPP' | 'EMAIL') => {
     const nowIso = new Date().toISOString();
+    const { ccJoined } = getCombinedCcForGroup(item.group.id);
     const newAlert: ParentAlert = {
       id: `palert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       institutionId,
@@ -962,7 +1080,7 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
       createdByUserId: currentUser.id,
       createdByName: item.teacherName || currentUser.name,
       senderEmail: item.teacherEmail || currentUser.email || undefined,
-      ccEmail: effectiveAdminCcEmail || undefined,
+      ccEmail: ccJoined || undefined,
       category: item.category,
       priority: item.priority,
       status: 'SENT',
@@ -1879,6 +1997,14 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                           📋 Copia CC (Admin/Inst.): {effectiveAdminCcEmail}
                         </div>
                       )}
+                      {(() => {
+                        const guideInfo = getCombinedCcForGroup(item.group.id);
+                        return guideInfo.guideCc ? (
+                          <div style={{ fontSize: '0.73rem', color: '#b45309', fontWeight: 700 }}>
+                            ⭐ Copia CC (Docente Guía • {guideInfo.guideTeacher?.name}): {guideInfo.guideCc}
+                          </div>
+                        ) : null;
+                      })()}
                     </div>
 
                     <div style={{ marginTop: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -1915,7 +2041,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const guideInfo = getCombinedCcForGroup(item.group.id);
                           setPreviewPayload({
                             data: {
                               institutionName,
@@ -1928,7 +2055,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                               guardianName: item.student.guardianName,
                               guardianContact: item.student.parentContact,
                               guardianEmail: item.student.guardianEmail,
-                              ccEmail: effectiveAdminCcEmail,
+                              ccEmail: guideInfo.ccJoined || effectiveAdminCcEmail,
+                              guideTeacherName: guideInfo.guideTeacher?.name,
+                              guideTeacherEmail: guideInfo.guideCc || undefined,
                               category: item.category,
                               priority: item.priority,
                               title: item.title,
@@ -1937,8 +2066,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                             },
                             onSendEmail: async () => { await handleQuickSendSuggested(item, 'EMAIL'); },
                             onSendWhatsApp: async () => { await handleQuickSendSuggested(item, 'WHATSAPP'); }
-                          })
-                        }
+                          });
+                        }}
                         className="btn btn-secondary btn-sm"
                         style={{ fontWeight: 700, justifyContent: 'center', color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
                         title="Ver exactamente cómo le llega este aviso al padre por Correo y WhatsApp"
@@ -2023,6 +2152,11 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                             Secc. {grp.sectionCode}
                           </span>
                         )}
+                        {grp?.guideTeacherId === currentUser.id && (
+                          <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#b45309', border: '1px solid rgba(245, 158, 11, 0.35)', fontWeight: 800 }}>
+                            ⭐ Tu Sección Guía
+                          </span>
+                        )}
                       </div>
                       <h3 style={{ margin: '8px 0 2px 0', fontSize: '1.02rem', fontWeight: 800 }}>
                         {al.title}
@@ -2039,7 +2173,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const guideInfo = getCombinedCcForGroup(al.groupId, al.ccEmail);
                           setPreviewPayload({
                             data: {
                               institutionName,
@@ -2052,7 +2187,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                               guardianName: al.guardianName || st?.guardianName,
                               guardianContact: al.guardianContact || st?.parentContact,
                               guardianEmail: al.guardianEmail || st?.guardianEmail,
-                              ccEmail: al.ccEmail || effectiveAdminCcEmail,
+                              ccEmail: guideInfo.ccJoined || al.ccEmail || effectiveAdminCcEmail,
+                              guideTeacherName: guideInfo.guideTeacher?.name,
+                              guideTeacherEmail: guideInfo.guideCc || undefined,
                               category: al.category,
                               priority: al.priority,
                               title: al.title,
@@ -2062,8 +2199,8 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                             },
                             onSendEmail: async () => { await triggerEmail(al); },
                             onSendWhatsApp: async () => { await triggerWhatsApp(al); }
-                          })
-                        }
+                          });
+                        }}
                         className="btn btn-sm btn-secondary"
                         style={{ fontWeight: 700, color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
                         title="Ver exactamente cómo le llega esta alerta al padre por Correo y WhatsApp"
@@ -2219,7 +2356,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     style={{ width: '100%' }}
                   >
                     {groups.map(g => (
-                      <option key={g.id} value={g.id}>Sección {g.sectionCode}</option>
+                      <option key={g.id} value={g.id}>
+                        Sección {g.sectionCode}{g.guideTeacherId === currentUser.id ? ' ⭐ (Tu Sección Guía)' : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -2340,12 +2479,26 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     style={{ width: '100%' }}
                   >
                     <option value="">General / Todas</option>
-                    {subjects.map(s => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
+                    {modalSubjectOptions.map(s => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {selectedFormResolvedSender.isGuideCreatingForOther && selectedFormSubject && (
+                <div style={{
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.4)',
+                  borderRadius: '10px',
+                  padding: '9px 12px',
+                  fontSize: '0.78rem',
+                  color: '#b45309',
+                  fontWeight: 700
+                }}>
+                  ⭐ Como Docente Guía de la Sección {selectedFormGroup?.sectionCode}, estás redactando una alerta de la materia <strong>{selectedFormSubject.name}</strong> (a cargo de <strong>{selectedFormResolvedSender.subjectTeacherName}</strong>). Podés editar libremente el texto abajo.
+                </div>
+              )}
 
               <div style={{
                 background: 'var(--bg-surface)',
@@ -2396,6 +2549,16 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                       Configurar ahora →
                     </button>
                   )}
+                </div>
+                <div>
+                  <strong style={{ color: 'var(--text-main)' }}>⭐ Copia automática (CC Docente Guía):</strong>{' '}
+                  <span style={{ color: selectedFormCc.guideCc ? '#b45309' : 'var(--text-muted)', fontWeight: 700 }}>
+                    {selectedFormCc.guideCc
+                      ? `${selectedFormCc.guideCc} (${selectedFormCc.guideTeacher?.name})`
+                      : selectedFormCc.guideTeacher
+                        ? `${selectedFormCc.guideTeacher.name} (sin correo registrado)`
+                        : 'Esta sección no tiene Docente Guía asignado'}
+                  </span>
                 </div>
               </div>
 
@@ -2474,7 +2637,9 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                         guardianName: selectedFormStudent?.guardianName,
                         guardianContact: selectedFormStudent?.parentContact,
                         guardianEmail: selectedFormStudent?.guardianEmail,
-                        ccEmail: effectiveAdminCcEmail,
+                        ccEmail: selectedFormCc.ccJoined || effectiveAdminCcEmail,
+                        guideTeacherName: selectedFormCc.guideTeacher?.name,
+                        guideTeacherEmail: selectedFormCc.guideCc || undefined,
                         category: formCategory,
                         priority: formPriority,
                         title: formTitle || 'Comunicado Oficial',
