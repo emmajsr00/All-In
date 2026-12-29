@@ -25,7 +25,8 @@ import {
   Target,
   CheckSquare,
   FileText,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Eye
 } from 'lucide-react';
 import type {
   User,
@@ -53,6 +54,7 @@ import { computeMEPStudentGrades } from '../utils/gradeCalculations';
 import { printElement } from '../utils/pdfExport';
 import { formatDateDMY } from '../utils/dateUtils';
 import { DEMO_LOGO_BASE64 } from '../assets/demoLogo';
+import { AlertDeliveryPreviewModal, type AlertPreviewPayload } from './AlertDeliveryPreviewModal';
 
 interface ParentAlertsViewProps {
   institutionId: string;
@@ -246,6 +248,13 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
   // Boleta imprimible
   const [printingAlert, setPrintingAlert] = useState<ParentAlert | null>(null);
   const printNoticeRef = useRef<HTMLDivElement>(null);
+
+  // Vista Previa realista (Cómo llega por Correo / WhatsApp)
+  const [previewPayload, setPreviewPayload] = useState<{
+    data: AlertPreviewPayload;
+    onSendEmail?: () => void;
+    onSendWhatsApp?: () => void;
+  } | null>(null);
 
   const visibleGroupIds = useMemo(() => new Set(groups.map(g => g.id)), [groups]);
   const visibleStudents = useMemo(
@@ -1862,6 +1871,39 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                       )}
                       <button
                         type="button"
+                        onClick={() =>
+                          setPreviewPayload({
+                            data: {
+                              institutionName,
+                              institutionLogoUrl,
+                              studentName: `${item.student.firstLastName} ${item.student.secondLastName} ${item.student.firstName}`.trim(),
+                              sectionCode: item.group.sectionCode,
+                              subjectName: item.subject?.name,
+                              teacherName: item.teacherName || currentUser.name,
+                              senderEmail: item.teacherEmail || currentUser.email,
+                              guardianName: item.student.guardianName,
+                              guardianContact: item.student.parentContact,
+                              guardianEmail: item.student.guardianEmail,
+                              ccEmail: effectiveAdminCcEmail,
+                              category: item.category,
+                              priority: item.priority,
+                              title: item.title,
+                              message: item.suggestedMessage,
+                              countryCode: alertRules.channels?.countryCode || '506'
+                            },
+                            onSendEmail: () => void handleQuickSendSuggested(item, 'EMAIL'),
+                            onSendWhatsApp: () => void handleQuickSendSuggested(item, 'WHATSAPP')
+                          })
+                        }
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontWeight: 700, justifyContent: 'center', color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
+                        title="Ver exactamente cómo le llega este aviso al padre por Correo y WhatsApp"
+                      >
+                        <Eye size={14} />
+                        <span>Ver cómo llega</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openNewAlertModal(item)}
                         className="btn btn-secondary btn-sm"
                         style={{ fontWeight: 700, justifyContent: 'center' }}
@@ -1951,6 +1993,41 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                     </div>
 
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewPayload({
+                            data: {
+                              institutionName,
+                              institutionLogoUrl,
+                              studentName: st ? `${st.firstLastName} ${st.secondLastName} ${st.firstName}`.trim() : 'Estudiante',
+                              sectionCode: grp?.sectionCode || '—',
+                              subjectName: sub?.name,
+                              teacherName: al.createdByName,
+                              senderEmail: al.senderEmail,
+                              guardianName: al.guardianName || st?.guardianName,
+                              guardianContact: al.guardianContact || st?.parentContact,
+                              guardianEmail: al.guardianEmail || st?.guardianEmail,
+                              ccEmail: al.ccEmail || effectiveAdminCcEmail,
+                              category: al.category,
+                              priority: al.priority,
+                              title: al.title,
+                              message: al.message,
+                              createdAt: al.createdAt,
+                              countryCode: alertRules.channels?.countryCode || '506'
+                            },
+                            onSendEmail: () => void triggerEmail(al),
+                            onSendWhatsApp: () => void triggerWhatsApp(al)
+                          })
+                        }
+                        className="btn btn-sm btn-secondary"
+                        style={{ fontWeight: 700, color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.3)' }}
+                        title="Ver exactamente cómo le llega esta alerta al padre por Correo y WhatsApp"
+                      >
+                        <Eye size={14} />
+                        <span>Ver cómo llega</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => triggerWhatsApp(al)}
@@ -2335,38 +2412,83 @@ export const ParentAlertsView: React.FC<ParentAlertsViewProps> = ({
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
-                <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-secondary btn-sm">
-                  Cancelar
-                </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
                 <button
                   type="button"
-                  onClick={() => handleSaveAlert('PENDING')}
+                  onClick={() =>
+                    setPreviewPayload({
+                      data: {
+                        institutionName,
+                        institutionLogoUrl,
+                        studentName: selectedFormStudent
+                          ? `${selectedFormStudent.firstLastName} ${selectedFormStudent.secondLastName} ${selectedFormStudent.firstName}`.trim()
+                          : 'Estudiante',
+                        sectionCode: selectedFormGroup?.sectionCode || '—',
+                        subjectName: selectedFormSubject?.name,
+                        teacherName: formSenderName || currentUser.name,
+                        senderEmail: formSenderEmail || currentUser.email,
+                        guardianName: selectedFormStudent?.guardianName,
+                        guardianContact: selectedFormStudent?.parentContact,
+                        guardianEmail: selectedFormStudent?.guardianEmail,
+                        ccEmail: effectiveAdminCcEmail,
+                        category: formCategory,
+                        priority: formPriority,
+                        title: formTitle || 'Comunicado Oficial',
+                        message: formMessage || '',
+                        countryCode: alertRules.channels?.countryCode || '506'
+                      },
+                      onSendEmail: () => void handleSaveAlert('EMAIL'),
+                      onSendWhatsApp: () => void handleSaveAlert('WHATSAPP')
+                    })
+                  }
                   className="btn btn-secondary btn-sm"
-                  style={{ fontWeight: 700 }}
+                  style={{ fontWeight: 800, color: '#4f46e5', borderColor: 'rgba(79, 70, 229, 0.35)' }}
                 >
-                  Guardar Pendiente
+                  <Eye size={14} /> Ver cómo llega
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleSaveAlert('EMAIL')}
-                  className="btn btn-primary btn-sm"
-                  style={{ fontWeight: 700 }}
-                >
-                  <Mail size={14} /> Guardar y Correo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSaveAlert('WHATSAPP')}
-                  className="btn btn-primary btn-sm"
-                  style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', border: 'none', fontWeight: 800 }}
-                >
-                  <MessageCircle size={14} /> Guardar y WhatsApp
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-secondary btn-sm">
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAlert('PENDING')}
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontWeight: 700 }}
+                  >
+                    Guardar Pendiente
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAlert('EMAIL')}
+                    className="btn btn-primary btn-sm"
+                    style={{ fontWeight: 700 }}
+                  >
+                    <Mail size={14} /> Guardar y Correo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveAlert('WHATSAPP')}
+                    className="btn btn-primary btn-sm"
+                    style={{ background: 'linear-gradient(135deg, #16a34a, #15803d)', border: 'none', fontWeight: 800 }}
+                  >
+                    <MessageCircle size={14} /> Guardar y WhatsApp
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* MODAL DE VISTA PREVIA REALISTA: ASÍ LE LLEGA AL PADRE (CORREO / WHATSAPP) */}
+      {previewPayload && (
+        <AlertDeliveryPreviewModal
+          preview={previewPayload.data}
+          onClose={() => setPreviewPayload(null)}
+          onSendEmail={previewPayload.onSendEmail}
+          onSendWhatsApp={previewPayload.onSendWhatsApp}
+        />
       )}
 
       {/* CONTENEDOR OCULTO PARA IMPRIMIR BOLETA OFICIAL AL HOGAR */}
