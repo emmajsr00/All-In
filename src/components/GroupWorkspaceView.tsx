@@ -176,8 +176,83 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
   const [dossierMode, setDossierMode] = useState<DossierViewMode>('ALL');
 
-  // Modo de ingreso: 'POINTS' (Nota / Puntos) o 'PERCENTAGE' (Porcentaje)
-  const [scoringInputMode, setScoringInputMode] = useState<'POINTS' | 'PERCENTAGE'>('POINTS');
+  // Modo de ingreso de calificación: 'GRADE' (Nota 0-100), 'POINTS' (Puntos) o 'PERCENTAGE' (Porcentaje %)
+  const [scoringInputMode, setScoringInputMode] = useState<'GRADE' | 'POINTS' | 'PERCENTAGE'>('POINTS');
+
+  const computeScoreTriplet = (
+    inputValue: number,
+    mode: 'GRADE' | 'POINTS' | 'PERCENTAGE',
+    maxPct: number,
+    totalPts: number
+  ) => {
+    const safePts = Math.max(1, totalPts || 100);
+    const safePct = Math.max(0, maxPct || 0);
+    let finalPct = 0;
+    let finalPts = 0;
+    if (mode === 'GRADE') {
+      const grade100 = Math.min(100, Math.max(0, inputValue));
+      finalPct = (grade100 / 100) * safePct;
+      finalPts = (grade100 / 100) * safePts;
+    } else if (mode === 'POINTS') {
+      finalPts = Math.min(safePts, Math.max(0, inputValue));
+      finalPct = (finalPts / safePts) * safePct;
+    } else {
+      finalPct = Math.min(safePct, Math.max(0, inputValue));
+      finalPts = safePct > 0 ? (finalPct / safePct) * safePts : 0;
+    }
+    return {
+      finalPct: Number(finalPct.toFixed(2)),
+      finalPts: Number(finalPts.toFixed(1))
+    };
+  };
+
+  const getGrade100 = (pctEarned: number, maxPct: number): number => {
+    if (!maxPct || maxPct <= 0) return 0;
+    return Number(Math.min(100, Math.max(0, (pctEarned / maxPct) * 100)).toFixed(1));
+  };
+
+  const renderScoringModeToggle = () => (
+    <div style={{
+      display: 'inline-flex',
+      background: 'var(--bg-surface)',
+      borderRadius: '8px',
+      padding: '3px',
+      border: '1px solid var(--border-subtle)',
+      gap: '2px',
+      flexWrap: 'wrap'
+    }}>
+      <button
+        type="button"
+        onClick={() => setScoringInputMode('GRADE')}
+        className={`btn btn-sm ${scoringInputMode === 'GRADE' ? 'btn-primary' : 'btn-secondary'}`}
+        style={{ fontSize: '0.74rem', padding: '4px 9px' }}
+        title="Digitar la nota en escala de 0 a 100"
+      >
+        <Award size={13} />
+        <span>Nota (0-100)</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setScoringInputMode('POINTS')}
+        className={`btn btn-sm ${scoringInputMode === 'POINTS' ? 'btn-primary' : 'btn-secondary'}`}
+        style={{ fontSize: '0.74rem', padding: '4px 9px' }}
+        title="Digitar los puntos obtenidos según el puntaje total"
+      >
+        <Hash size={13} />
+        <span>Puntos (Pts)</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setScoringInputMode('PERCENTAGE')}
+        className={`btn btn-sm ${scoringInputMode === 'PERCENTAGE' ? 'btn-primary' : 'btn-secondary'}`}
+        style={{ fontSize: '0.74rem', padding: '4px 9px' }}
+        title="Digitar el porcentaje directo ganado"
+      >
+        <Percent size={13} />
+        <span>Porcentaje (%)</span>
+      </button>
+    </div>
+  );
 
   // Modal Flotante Personalizado para Confirmar Eliminación (Sin usar confirm() nativo)
   const [confirmModal, setConfirmModal] = useState<{
@@ -252,26 +327,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
   const [newProjectGradingMode, setNewProjectGradingMode] = useState<'SINGLE' | 'ADVANCES'>('SINGLE');
   const [newProjectAdvances, setNewProjectAdvances] = useState<ProjectAdvanceDef[]>([]);
 
-  // Detección móvil y vistas rápidas de Tarjetas (sin scroll horizontal) para Asistencia, Cotidiano y Proyectos
+  // Detección móvil (<= 900px) y vista rápida de 1 sola clase (Hoy / Recién creada) para Asistencia, Cotidiano y Proyectos
   const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 900px)').matches : false
   );
   const [attendanceViewMode, setAttendanceViewMode] = useState<'CARDS' | 'TABLE'>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches ? 'CARDS' : 'TABLE'
   );
   const [cotidianoViewMode, setCotidianoViewMode] = useState<'CARDS' | 'TABLE'>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches ? 'CARDS' : 'TABLE'
   );
   const [projectsViewMode, setProjectsViewMode] = useState<'CARDS' | 'TABLE'>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'CARDS' : 'TABLE'
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches ? 'CARDS' : 'TABLE'
   );
   const [selectedQuickAttSessionId, setSelectedQuickAttSessionId] = useState<string>('');
   const [selectedQuickCotSessionId, setSelectedQuickCotSessionId] = useState<string>('');
   const [selectedQuickProjectId, setSelectedQuickProjectId] = useState<string>('');
+  const [includeCotidianoInAttCards, setIncludeCotidianoInAttCards] = useState<boolean>(true);
+  const [recentlyCreatedSessionId, setRecentlyCreatedSessionId] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(max-width: 768px)');
+    const mq = window.matchMedia('(max-width: 900px)');
     const onChange = (e: MediaQueryListEvent) => {
       setIsMobileScreen(e.matches);
       if (e.matches) {
@@ -622,6 +699,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     }));
 
     await db.sessionDetails.bulkAdd(detailsToInsert);
+    // Seleccionar automáticamente la clase recién registrada en la vista rápida (móvil/clase activa)
+    setSelectedQuickAttSessionId(newSession.id);
+    setSelectedQuickCotSessionId(newSession.id);
+    setRecentlyCreatedSessionId(newSession.id);
+    if (attendancePeriodFilter !== 'ANUAL' && attendancePeriodFilter !== newSession.periodId) {
+      setAttendancePeriodFilter(newSession.periodId);
+    }
+    if (cotidianoPeriodFilter !== 'ANUAL' && cotidianoPeriodFilter !== newSession.periodId) {
+      setCotidianoPeriodFilter(newSession.periodId);
+    }
     setShowAddSessionModal(false);
     setNewSessionTopic('');
     onDataChanged();
@@ -985,29 +1072,14 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     });
   };
 
-  // Conversión bidireccional Nota <-> Porcentaje
+  // Conversión tri-direccional Nota (0-100) <-> Puntos <-> Porcentaje
   const handleUpdateTaskByPointsOrPct = async (
     studentId: string,
     tDef: RubricSubItemDef,
     inputValue: number,
-    isPointsInput: boolean
+    mode: 'GRADE' | 'POINTS' | 'PERCENTAGE'
   ) => {
-    const totalPts = tDef.totalPoints || 100;
-    const maxPct = tDef.percentage;
-
-    let finalPct = 0;
-    let finalPts = 0;
-
-    if (isPointsInput) {
-      finalPts = Math.min(totalPts, Math.max(0, inputValue));
-      finalPct = totalPts > 0 ? (finalPts / totalPts) * maxPct : 0;
-    } else {
-      finalPct = Math.min(maxPct, Math.max(0, inputValue));
-      finalPts = maxPct > 0 ? (finalPct / maxPct) * totalPts : 0;
-    }
-
-    finalPct = Number(finalPct.toFixed(2));
-    finalPts = Number(finalPts.toFixed(1));
+    const { finalPct, finalPts } = computeScoreTriplet(inputValue, mode, tDef.percentage, tDef.totalPoints || 100);
 
     const existing = taskGrades.find(g =>
       g.assignmentId === assignment.id &&
@@ -1036,24 +1108,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     studentId: string,
     eDef: RubricSubItemDef,
     inputValue: number,
-    isPointsInput: boolean
+    mode: 'GRADE' | 'POINTS' | 'PERCENTAGE'
   ) => {
-    const totalPts = eDef.totalPoints || 100;
-    const maxPct = eDef.percentage;
-
-    let finalPct = 0;
-    let finalPts = 0;
-
-    if (isPointsInput) {
-      finalPts = Math.min(totalPts, Math.max(0, inputValue));
-      finalPct = totalPts > 0 ? (finalPts / totalPts) * maxPct : 0;
-    } else {
-      finalPct = Math.min(maxPct, Math.max(0, inputValue));
-      finalPts = maxPct > 0 ? (finalPct / maxPct) * totalPts : 0;
-    }
-
-    finalPct = Number(finalPct.toFixed(2));
-    finalPts = Number(finalPts.toFixed(1));
+    const { finalPct, finalPts } = computeScoreTriplet(inputValue, mode, eDef.percentage, eDef.totalPoints || 100);
 
     const existing = examGrades.find(g =>
       g.assignmentId === assignment.id &&
@@ -1082,24 +1139,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     studentId: string,
     pDef: RubricSubItemDef,
     inputValue: number,
-    isPointsInput: boolean
+    mode: 'GRADE' | 'POINTS' | 'PERCENTAGE'
   ) => {
-    const totalPts = pDef.totalPoints || 100;
-    const maxPct = pDef.percentage;
-
-    let finalPct = 0;
-    let finalPts = 0;
-
-    if (isPointsInput) {
-      finalPts = Math.min(totalPts, Math.max(0, inputValue));
-      finalPct = totalPts > 0 ? (finalPts / totalPts) * maxPct : 0;
-    } else {
-      finalPct = Math.min(maxPct, Math.max(0, inputValue));
-      finalPts = maxPct > 0 ? (finalPct / maxPct) * totalPts : 0;
-    }
-
-    finalPct = Number(finalPct.toFixed(2));
-    finalPts = Number(finalPts.toFixed(1));
+    const { finalPct, finalPts } = computeScoreTriplet(inputValue, mode, pDef.percentage, pDef.totalPoints || 100);
 
     const existing = projectGrades.find(g =>
       g.assignmentId === assignment.id &&
@@ -1130,24 +1172,14 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
     pDef: RubricSubItemDef,
     advance: ProjectAdvanceDef,
     inputValue: number,
-    isPointsInput: boolean
+    mode: 'GRADE' | 'POINTS' | 'PERCENTAGE'
   ) => {
-    const advTotalPts = advance.totalPoints || 100;
-    const advMaxPct = advance.percentage;
-
-    let advPct = 0;
-    let advPts = 0;
-
-    if (isPointsInput) {
-      advPts = Math.min(advTotalPts, Math.max(0, inputValue));
-      advPct = advTotalPts > 0 ? (advPts / advTotalPts) * advMaxPct : 0;
-    } else {
-      advPct = Math.min(advMaxPct, Math.max(0, inputValue));
-      advPts = advMaxPct > 0 ? (advPct / advMaxPct) * advTotalPts : 0;
-    }
-
-    advPct = Number(advPct.toFixed(2));
-    advPts = Number(advPts.toFixed(1));
+    const { finalPct: advPct, finalPts: advPts } = computeScoreTriplet(
+      inputValue,
+      mode,
+      advance.percentage,
+      advance.totalPoints || 100
+    );
 
     const existing = projectGrades.find(g =>
       g.assignmentId === assignment.id &&
@@ -2826,9 +2858,14 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       </button>
                     </div>
                   ) : (() => {
+                    const todayISO = new Date().toISOString().split('T')[0];
+                    const todaySession = attendanceSessionsToDisplay.find(s => s.date === todayISO);
                     const activeAttSession =
                       attendanceSessionsToDisplay.find(s => s.id === selectedQuickAttSessionId) ||
+                      todaySession ||
                       attendanceSessionsToDisplay[attendanceSessionsToDisplay.length - 1];
+                    const isTodaySess = activeAttSession.date === todayISO;
+                    const isNewlyCreated = activeAttSession.id === recentlyCreatedSessionId;
 
                     const quickAttOptions = [
                       { key: 'PRESENT', label: 'P', full: 'Presente', bg: 'var(--badge-present-bg)', text: 'var(--badge-present-text)', border: '#16a34a' },
@@ -2838,46 +2875,104 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       { key: 'EXCUSED_ABSENCE', label: 'AJ', full: 'Aus. Just.', bg: 'var(--badge-excused-bg)', text: 'var(--badge-excused-text)', border: '#10b981' }
                     ] as const;
 
+                    const quickCotLevels = [
+                      { level: 3 as const, label: 'N3', desc: 'Avanz.', bg: 'rgba(16, 185, 129, 0.16)', text: '#16a34a', border: '#16a34a' },
+                      { level: 2 as const, label: 'N2', desc: 'Interm.', bg: 'rgba(245, 158, 11, 0.16)', text: '#d97706', border: '#d97706' },
+                      { level: 1 as const, label: 'N1', desc: 'Inicial', bg: 'rgba(239, 68, 68, 0.14)', text: '#dc2626', border: '#dc2626' },
+                      { level: 0 as const, label: '0', desc: 'No ev.', bg: 'rgba(148, 163, 184, 0.18)', text: '#64748b', border: '#64748b' }
+                    ] as const;
+
                     return (
                       <>
-                        {/* Selector deslizable de fechas / clases */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <div style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            1. Selecciona la clase / fecha ({attendanceSessionsToDisplay.length}):
+                        {/* Selector simple de UNA sola clase activa (Hoy o recién registrada) */}
+                        <div style={{
+                          padding: '12px',
+                          borderRadius: '14px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                                Clase activa:
+                              </span>
+                              {isTodaySess && (
+                                <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.16)', color: '#10b981', fontWeight: 800, fontSize: '0.7rem' }}>
+                                  📅 Clase de Hoy
+                                </span>
+                              )}
+                              {isNewlyCreated && !isTodaySess && (
+                                <span className="badge" style={{ background: 'rgba(99, 102, 241, 0.16)', color: '#4f46e5', fontWeight: 800, fontSize: '0.7rem' }}>
+                                  ✨ Recién registrada
+                                </span>
+                              )}
+                            </div>
+
+                            {!todaySession && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewSessionDate(todayISO);
+                                  setNewSessionPeriodId(attendancePeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
+                                  setShowAddSessionModal(true);
+                                }}
+                                className="btn btn-primary btn-sm"
+                                style={{ fontSize: '0.74rem', padding: '5px 10px' }}
+                              >
+                                <Plus size={13} /> + Registrar Clase de Hoy
+                              </button>
+                            )}
                           </div>
-                          <div style={{
-                            display: 'flex',
-                            gap: '8px',
-                            overflowX: 'auto',
-                            paddingBottom: '4px',
-                            WebkitOverflowScrolling: 'touch'
-                          }}>
-                            {attendanceSessionsToDisplay.map(sess => {
-                              const isActive = sess.id === activeAttSession.id;
-                              return (
-                                <button
-                                  key={sess.id}
-                                  type="button"
-                                  onClick={() => setSelectedQuickAttSessionId(sess.id)}
-                                  style={{
-                                    flexShrink: 0,
-                                    padding: '8px 12px',
-                                    borderRadius: '10px',
-                                    border: isActive ? '1.5px solid #4f46e5' : '1px solid var(--border-subtle)',
-                                    background: isActive ? 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)' : 'var(--bg-surface)',
-                                    color: isActive ? '#ffffff' : 'var(--text-main)',
-                                    cursor: 'pointer',
-                                    textAlign: 'left',
-                                    minWidth: '112px'
-                                  }}
-                                >
-                                  <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{formatDateDMY(sess.date)}</div>
-                                  <div style={{ fontSize: '0.7rem', opacity: isActive ? 0.9 : 0.7 }}>
-                                    {sess.lessonsCount} lec. • {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}
-                                  </div>
-                                </button>
-                              );
-                            })}
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <select
+                              className="input-field"
+                              value={activeAttSession.id}
+                              onChange={(e) => setSelectedQuickAttSessionId(e.target.value)}
+                              style={{
+                                flex: 1,
+                                minWidth: '180px',
+                                padding: '9px 12px',
+                                borderRadius: '10px',
+                                border: '1.5px solid rgba(79, 70, 229, 0.35)',
+                                background: 'var(--bg-card-solid)',
+                                color: 'var(--text-main)',
+                                fontWeight: 800,
+                                fontSize: '0.86rem'
+                              }}
+                            >
+                              {[...attendanceSessionsToDisplay].reverse().map(sess => (
+                                <option key={sess.id} value={sess.id}>
+                                  {sess.date === todayISO ? '📅 HOY • ' : ''}{formatDateDMY(sess.date)} ({sess.lessonsCount} lec. • {(sess.periodId || 'I_PERIODO') === 'I_PERIODO' ? 'I P' : 'II P'}){sess.topic ? ` — ${sess.topic}` : ''}
+                                </option>
+                              ))}
+                            </select>
+
+                            <label style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '7px 10px',
+                              borderRadius: '10px',
+                              background: includeCotidianoInAttCards ? 'rgba(6, 182, 212, 0.14)' : 'var(--bg-card-solid)',
+                              border: `1px solid ${includeCotidianoInAttCards ? 'rgba(6, 182, 212, 0.45)' : 'var(--border-subtle)'}`,
+                              cursor: 'pointer',
+                              fontSize: '0.76rem',
+                              fontWeight: 800,
+                              color: includeCotidianoInAttCards ? '#0891b2' : 'var(--text-muted)',
+                              userSelect: 'none'
+                            }}>
+                              <input
+                                type="checkbox"
+                                checked={includeCotidianoInAttCards}
+                                onChange={(e) => setIncludeCotidianoInAttCards(e.target.checked)}
+                                style={{ accentColor: '#06b6d4' }}
+                              />
+                              <span>Evaluar Cotidiano aquí</span>
+                            </label>
                           </div>
                         </div>
 
@@ -2921,7 +3016,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Lista de tarjetas de estudiantes (1 toque por estudiante) */}
+                        {/* Lista de estudiantes: Nombre + SOLO la clase activa (Asistencia y opcionalmente Cotidiano) */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                           {filteredList.map((item, idx) => {
                             const metrics = getAttendanceMetrics(item.studentId);
@@ -2941,19 +3036,17 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                   border: '1px solid var(--border-subtle)',
                                   display: 'flex',
                                   flexDirection: 'column',
-                                  gap: '10px',
+                                  gap: '9px',
                                   boxShadow: 'var(--shadow-sm)'
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
                                   <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontWeight: 800, fontSize: '0.9rem', color: 'var(--text-main)', lineHeight: 1.25 }}>
+                                    <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-main)', lineHeight: 1.25 }}>
                                       <span style={{ color: 'var(--text-muted)', marginRight: '6px', fontSize: '0.8rem' }}>{idx + 1}.</span>
                                       {item.student.firstLastName} {item.student.secondLastName} {item.student.firstName}
                                     </div>
                                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                                      <span>Céd. {item.student.idNumber}</span>
-                                      <span>•</span>
                                       <span style={{ color: '#dc2626', fontWeight: 700 }}>AI:{metrics.unexcused}</span>
                                       <span style={{ color: '#d97706', fontWeight: 700 }}>ESC:{metrics.escapes}</span>
                                       <span style={{ color: '#4f46e5', fontWeight: 700 }}>T:{metrics.tardies}</span>
@@ -2968,10 +3061,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                       background: 'rgba(79, 70, 229, 0.12)',
                                       color: '#4f46e5',
                                       fontWeight: 900,
-                                      fontSize: '0.8rem',
+                                      fontSize: '0.78rem',
                                       fontFamily: 'var(--font-mono)'
                                     }}>
-                                      {metrics.finalAsisPercent}%
+                                      Asis {metrics.finalAsisPercent}%
                                     </span>
                                     <button
                                       type="button"
@@ -3001,10 +3094,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                   </div>
                                 </div>
 
+                                {/* Botones de Asistencia de la clase activa */}
                                 <div style={{
                                   display: 'grid',
                                   gridTemplateColumns: 'repeat(5, 1fr)',
-                                  gap: '6px'
+                                  gap: '5px'
                                 }}>
                                   {quickAttOptions.map(opt => {
                                     const isSelected = det.attendance === opt.key;
@@ -3014,29 +3108,70 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                         type="button"
                                         onClick={() => handleUpdateSessionDetail(activeAttSession.id, item.studentId, { attendance: opt.key as any })}
                                         style={{
-                                          padding: '9px 4px',
+                                          padding: '8px 3px',
                                           borderRadius: '10px',
                                           background: isSelected ? opt.bg : 'var(--bg-surface)',
                                           color: isSelected ? opt.text : 'var(--text-muted)',
                                           border: isSelected ? `2px solid ${opt.border}` : '1px solid var(--border-subtle)',
                                           fontWeight: isSelected ? 900 : 700,
-                                          fontSize: '0.82rem',
+                                          fontSize: '0.8rem',
                                           cursor: 'pointer',
                                           display: 'flex',
                                           flexDirection: 'column',
                                           alignItems: 'center',
                                           justifyContent: 'center',
                                           lineHeight: 1.1,
-                                          minHeight: '44px'
+                                          minHeight: '42px'
                                         }}
                                         title={opt.full}
                                       >
                                         <span>{opt.label}</span>
-                                        <span style={{ fontSize: '0.6rem', opacity: 0.85, marginTop: '2px' }}>{opt.full}</span>
+                                        <span style={{ fontSize: '0.58rem', opacity: 0.85, marginTop: '2px' }}>{opt.full}</span>
                                       </button>
                                     );
                                   })}
                                 </div>
+
+                                {/* Cotidiano integrado en la misma tarjeta (opcional) */}
+                                {includeCotidianoInAttCards && (
+                                  <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    paddingTop: '6px',
+                                    borderTop: '1px dashed var(--border-subtle)'
+                                  }}>
+                                    <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#0891b2', flexShrink: 0 }}>
+                                      Cotidiano:
+                                    </span>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px', flex: 1 }}>
+                                      {quickCotLevels.map(opt => {
+                                        const isSelected = det.cotidianoLevel === opt.level;
+                                        return (
+                                          <button
+                                            key={opt.level}
+                                            type="button"
+                                            onClick={() => handleUpdateSessionDetail(activeAttSession.id, item.studentId, { cotidianoLevel: opt.level })}
+                                            style={{
+                                              padding: '6px 3px',
+                                              borderRadius: '8px',
+                                              background: isSelected ? opt.bg : 'var(--bg-surface)',
+                                              color: isSelected ? opt.text : 'var(--text-muted)',
+                                              border: isSelected ? `1.5px solid ${opt.border}` : '1px solid var(--border-subtle)',
+                                              fontWeight: isSelected ? 900 : 700,
+                                              fontSize: '0.74rem',
+                                              cursor: 'pointer',
+                                              minHeight: '34px'
+                                            }}
+                                            title={`Cotidiano ${opt.label} (${opt.desc})`}
+                                          >
+                                            {opt.label} <span style={{ fontSize: '0.62rem', opacity: 0.85 }}>{opt.desc}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
@@ -3800,8 +3935,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                       <div style={{ fontWeight: 800 }}>No hay clases de cotidiano registradas</div>
                     </div>
                   ) : (() => {
+                    const todayISO = new Date().toISOString().split('T')[0];
+                    const todayCotSession = cotidianoSessionsToDisplay.find(s => s.date === todayISO);
                     const activeCotSession =
                       cotidianoSessionsToDisplay.find(s => s.id === selectedQuickCotSessionId) ||
+                      todayCotSession ||
                       cotidianoSessionsToDisplay[cotidianoSessionsToDisplay.length - 1];
                     const activeInd = indicators.find(i => i.id === activeCotSession.indicatorId);
                     const cotLevels = [
@@ -3813,31 +3951,55 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
 
                     return (
                       <>
-                        <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px', WebkitOverflowScrolling: 'touch' }}>
-                          {cotidianoSessionsToDisplay.map(sess => {
-                            const isActive = sess.id === activeCotSession.id;
-                            return (
+                        <div style={{
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.78rem', fontWeight: 800 }}>
+                              Clase activa de Cotidiano {activeCotSession.date === todayISO ? '📅 (Hoy)' : ''}:
+                            </span>
+                            {!todayCotSession && (
                               <button
-                                key={sess.id}
                                 type="button"
-                                onClick={() => setSelectedQuickCotSessionId(sess.id)}
-                                style={{
-                                  flexShrink: 0,
-                                  padding: '8px 12px',
-                                  borderRadius: '10px',
-                                  border: isActive ? '1.5px solid #06b6d4' : '1px solid var(--border-subtle)',
-                                  background: isActive ? 'linear-gradient(135deg, #06b6d4 0%, #0284c7 100%)' : 'var(--bg-surface)',
-                                  color: isActive ? '#ffffff' : 'var(--text-main)',
-                                  cursor: 'pointer',
-                                  textAlign: 'left',
-                                  minWidth: '112px'
+                                onClick={() => {
+                                  setNewSessionDate(todayISO);
+                                  setNewSessionPeriodId(cotidianoPeriodFilter === 'II_PERIODO' ? 'II_PERIODO' : 'I_PERIODO');
+                                  setShowAddSessionModal(true);
                                 }}
+                                className="btn btn-primary btn-sm"
+                                style={{ fontSize: '0.74rem', padding: '5px 10px' }}
                               >
-                                <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{formatDateDMY(sess.date)}</div>
-                                <div style={{ fontSize: '0.7rem', opacity: isActive ? 0.92 : 0.7 }}>{sess.lessonsCount} lec.</div>
+                                <Plus size={13} /> + Clase de Hoy
                               </button>
-                            );
-                          })}
+                            )}
+                          </div>
+                          <select
+                            className="input-field"
+                            value={activeCotSession.id}
+                            onChange={(e) => setSelectedQuickCotSessionId(e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              border: '1.5px solid rgba(6, 182, 212, 0.4)',
+                              background: 'var(--bg-card-solid)',
+                              color: 'var(--text-main)',
+                              fontWeight: 800,
+                              fontSize: '0.86rem'
+                            }}
+                          >
+                            {[...cotidianoSessionsToDisplay].reverse().map(sess => (
+                              <option key={sess.id} value={sess.id}>
+                                {sess.date === todayISO ? '📅 HOY • ' : ''}{formatDateDMY(sess.date)} ({sess.lessonsCount} lec.){sess.topic ? ` — ${sess.topic}` : ''}
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
                         {activeInd && (
@@ -4234,30 +4396,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <div style={{
-                    display: 'flex',
-                    background: 'var(--bg-surface)',
-                    borderRadius: '8px',
-                    padding: '3px',
-                    border: '1px solid var(--border-subtle)'
-                  }}>
-                    <button
-                      onClick={() => setScoringInputMode('POINTS')}
-                      className={`btn btn-sm ${scoringInputMode === 'POINTS' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Hash size={13} />
-                      Por Nota (Pts)
-                    </button>
-                    <button
-                      onClick={() => setScoringInputMode('PERCENTAGE')}
-                      className={`btn btn-sm ${scoringInputMode === 'PERCENTAGE' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Percent size={13} />
-                      Por Porcentaje (%)
-                    </button>
-                  </div>
+                  {renderScoringModeToggle()}
 
                   <div style={{
                     padding: '6px 12px',
@@ -4338,12 +4477,36 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             const tg = taskGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.taskId === t.id || g.taskNumber === t.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
                             const pctVal = tg ? tg.percentageEarned : 0;
                             const totalPts = t.totalPoints || 100;
-                            const ptsVal = tg && tg.pointsEarned !== undefined ? tg.pointsEarned : Number(((pctVal / t.percentage) * totalPts).toFixed(1));
+                            const ptsVal = tg && tg.pointsEarned !== undefined ? tg.pointsEarned : (t.percentage > 0 ? Number(((pctVal / t.percentage) * totalPts).toFixed(1)) : 0);
+                            const grade100 = getGrade100(pctVal, t.percentage);
 
                             return (
                               <td key={t.id} style={{ padding: '8px', textAlign: 'center' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                  {scoringInputMode === 'POINTS' ? (
+                                  {scoringInputMode === 'GRADE' ? (
+                                    <>
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        max={100}
+                                        min={0}
+                                        value={grade100}
+                                        data-excel-table="tareas"
+                                        data-row={idx}
+                                        data-col={tIdx}
+                                        onKeyDown={(e) => handleExcelKeyDown(e, idx, tIdx, filteredList.length, 'tareas')}
+                                        onFocus={(e) => {
+                                          setActiveGradingStudentId(item.studentId);
+                                          e.target.select();
+                                        }}
+                                        onChange={(e) => handleUpdateTaskByPointsOrPct(item.studentId, t, parseFloat(e.target.value) || 0, 'GRADE')}
+                                        style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                      />
+                                      <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                        {ptsVal}/{totalPts} pts • {pctVal}%
+                                      </span>
+                                    </>
+                                  ) : scoringInputMode === 'POINTS' ? (
                                     <>
                                       <input
                                         type="number"
@@ -4359,11 +4522,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                           setActiveGradingStudentId(item.studentId);
                                           e.target.select();
                                         }}
-                                        onChange={(e) => handleUpdateTaskByPointsOrPct(item.studentId, t, parseFloat(e.target.value) || 0, true)}
-                                        style={{ width: '70px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                        onChange={(e) => handleUpdateTaskByPointsOrPct(item.studentId, t, parseFloat(e.target.value) || 0, 'POINTS')}
+                                        style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                       />
-                                      <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700 }}>
-                                        = {pctVal}% / {t.percentage}%
+                                      <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                        Nota: {grade100} • {pctVal}%
                                       </span>
                                     </>
                                   ) : (
@@ -4382,11 +4545,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                           setActiveGradingStudentId(item.studentId);
                                           e.target.select();
                                         }}
-                                        onChange={(e) => handleUpdateTaskByPointsOrPct(item.studentId, t, parseFloat(e.target.value) || 0, false)}
-                                        style={{ width: '70px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                        onChange={(e) => handleUpdateTaskByPointsOrPct(item.studentId, t, parseFloat(e.target.value) || 0, 'PERCENTAGE')}
+                                        style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                       />
-                                      <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
-                                        Nota: {ptsVal} / {totalPts}
+                                      <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
+                                        Nota: {grade100} • {ptsVal}/{totalPts} pts
                                       </span>
                                     </>
                                   )}
@@ -4421,30 +4584,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                  <div style={{
-                    display: 'flex',
-                    background: 'var(--bg-surface)',
-                    borderRadius: '8px',
-                    padding: '3px',
-                    border: '1px solid var(--border-subtle)'
-                  }}>
-                    <button
-                      onClick={() => setScoringInputMode('POINTS')}
-                      className={`btn btn-sm ${scoringInputMode === 'POINTS' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Hash size={13} />
-                      Por Nota (Pts)
-                    </button>
-                    <button
-                      onClick={() => setScoringInputMode('PERCENTAGE')}
-                      className={`btn btn-sm ${scoringInputMode === 'PERCENTAGE' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Percent size={13} />
-                      Por Porcentaje (%)
-                    </button>
-                  </div>
+                  {renderScoringModeToggle()}
 
                   <div style={{
                     padding: '6px 12px',
@@ -4525,12 +4665,36 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             const eg = examGrades.find(g => g.assignmentId === assignment.id && g.studentId === item.studentId && (g.examId === e.id || g.examNumber === e.number) && (g.periodId || 'I_PERIODO') === currentPeriodId);
                             const pctVal = eg ? eg.percentageEarned : 0;
                             const totalPts = e.totalPoints || 100;
-                            const ptsVal = eg && eg.pointsEarned !== undefined ? eg.pointsEarned : Number(((pctVal / e.percentage) * totalPts).toFixed(1));
+                            const ptsVal = eg && eg.pointsEarned !== undefined ? eg.pointsEarned : (e.percentage > 0 ? Number(((pctVal / e.percentage) * totalPts).toFixed(1)) : 0);
+                            const grade100 = getGrade100(pctVal, e.percentage);
 
                             return (
                               <td key={e.id} style={{ padding: '8px', textAlign: 'center' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                  {scoringInputMode === 'POINTS' ? (
+                                  {scoringInputMode === 'GRADE' ? (
+                                    <>
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        max={100}
+                                        min={0}
+                                        value={grade100}
+                                        data-excel-table="evaluaciones"
+                                        data-row={idx}
+                                        data-col={eIdx}
+                                        onKeyDown={(ev) => handleExcelKeyDown(ev, idx, eIdx, filteredList.length, 'evaluaciones')}
+                                        onFocus={(ev) => {
+                                          setActiveGradingStudentId(item.studentId);
+                                          ev.target.select();
+                                        }}
+                                        onChange={(ev) => handleUpdateExamByPointsOrPct(item.studentId, e, parseFloat(ev.target.value) || 0, 'GRADE')}
+                                        style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                      />
+                                      <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                        {ptsVal}/{totalPts} pts • {pctVal}%
+                                      </span>
+                                    </>
+                                  ) : scoringInputMode === 'POINTS' ? (
                                     <>
                                       <input
                                         type="number"
@@ -4546,11 +4710,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                           setActiveGradingStudentId(item.studentId);
                                           ev.target.select();
                                         }}
-                                        onChange={(ev) => handleUpdateExamByPointsOrPct(item.studentId, e, parseFloat(ev.target.value) || 0, true)}
+                                        onChange={(ev) => handleUpdateExamByPointsOrPct(item.studentId, e, parseFloat(ev.target.value) || 0, 'POINTS')}
                                         style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                       />
-                                      <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700 }}>
-                                        = {pctVal}% / {e.percentage}%
+                                      <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                        Nota: {grade100} • {pctVal}%
                                       </span>
                                     </>
                                   ) : (
@@ -4569,11 +4733,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                           setActiveGradingStudentId(item.studentId);
                                           ev.target.select();
                                         }}
-                                        onChange={(ev) => handleUpdateExamByPointsOrPct(item.studentId, e, parseFloat(ev.target.value) || 0, false)}
+                                        onChange={(ev) => handleUpdateExamByPointsOrPct(item.studentId, e, parseFloat(ev.target.value) || 0, 'PERCENTAGE')}
                                         style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                       />
-                                      <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
-                                        Nota: {ptsVal} / {totalPts}
+                                      <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
+                                        Nota: {grade100} • {ptsVal}/{totalPts} pts
                                       </span>
                                     </>
                                   )}
@@ -4608,33 +4772,8 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  {/* Selector Puntos vs Porcentaje */}
-                  <div style={{
-                    display: 'flex',
-                    background: 'var(--bg-surface)',
-                    borderRadius: '8px',
-                    padding: '3px',
-                    border: '1px solid var(--border-subtle)'
-                  }}>
-                    <button
-                      type="button"
-                      onClick={() => setScoringInputMode('POINTS')}
-                      className={`btn btn-sm ${scoringInputMode === 'POINTS' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Hash size={13} />
-                      Por Nota (Pts)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScoringInputMode('PERCENTAGE')}
-                      className={`btn btn-sm ${scoringInputMode === 'PERCENTAGE' ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-                    >
-                      <Percent size={13} />
-                      Por %
-                    </button>
-                  </div>
+                  {/* Selector 3 modos: Nota (0-100) / Puntos (Pts) / Porcentaje (%) */}
+                  {renderScoringModeToggle()}
 
                   {/* Selector Tarjetas (móvil) vs Tabla */}
                   <div style={{
@@ -4699,6 +4838,28 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                   }}>
                     Asignado: {proyectosCurrentSum}% / {proyectosMaxWeight}%
                   </div>
+
+                  {activeProjectDefinitions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetProj =
+                          activeProjectDefinitions.find(p => p.id === selectedQuickProjectId) ||
+                          activeProjectDefinitions[0];
+                        if (targetProj) openEditProjectModal(targetProj);
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        borderColor: 'rgba(99, 102, 241, 0.45)',
+                        color: '#4f46e5',
+                        fontWeight: 800
+                      }}
+                      title="Agregar, quitar o editar los avances y porcentajes del proyecto"
+                    >
+                      <Layers size={14} />
+                      <span>Gestionar Avances</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -4826,6 +4987,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                             : activeProj.percentage > 0
                               ? Number(((pctVal / activeProj.percentage) * totalPts).toFixed(1))
                               : 0;
+                          const projGrade100 = getGrade100(pctVal, activeProj.percentage);
 
                           return (
                             <div
@@ -4846,17 +5008,17 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                   {item.student.firstLastName} {item.student.firstName}
                                 </div>
                                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                  <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#4f46e5', fontFamily: 'var(--font-mono)' }}>
+                                  <div style={{ fontWeight: 900, fontSize: '0.86rem', color: '#4f46e5', fontFamily: 'var(--font-mono)' }}>
                                     {pctVal}% / {activeProj.percentage}%
                                   </div>
-                                  <div style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
-                                    Nota: {ptsVal} / {totalPts}
+                                  <div style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 800 }}>
+                                    Nota: {projGrade100} • {ptsVal}/{totalPts} pts
                                   </div>
                                 </div>
                               </div>
 
                               {isAdvancesMode ? (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '8px' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
                                   {advancesList.map(adv => {
                                     const entry = pg?.advanceGrades?.[adv.id];
                                     const advPct = entry ? entry.percentageEarned : 0;
@@ -4866,6 +5028,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                       : adv.percentage > 0
                                         ? Number(((advPct / adv.percentage) * advBasePts).toFixed(1))
                                         : 0;
+                                    const advGrade100 = getGrade100(advPct, adv.percentage);
 
                                     return (
                                       <div
@@ -4884,7 +5047,23 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                           <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-main)' }}>{adv.title}</span>
                                           <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#6366f1' }}>{adv.percentage}%</span>
                                         </div>
-                                        {scoringInputMode === 'POINTS' ? (
+                                        {scoringInputMode === 'GRADE' ? (
+                                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                            <input
+                                              type="number"
+                                              step="0.5"
+                                              min={0}
+                                              max={100}
+                                              value={advGrade100}
+                                              onFocus={(ev) => ev.target.select()}
+                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, 'GRADE')}
+                                              style={{ width: '74px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.88rem' }}
+                                            />
+                                            <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700, textAlign: 'right' }}>
+                                              {advPts}/{advBasePts} pts • {advPct}%
+                                            </span>
+                                          </div>
+                                        ) : scoringInputMode === 'POINTS' ? (
                                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                                             <input
                                               type="number"
@@ -4893,11 +5072,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                               max={advBasePts}
                                               value={advPts}
                                               onFocus={(ev) => ev.target.select()}
-                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, true)}
+                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, 'POINTS')}
                                               style={{ width: '74px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.88rem' }}
                                             />
-                                            <span style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 700 }}>
-                                              / {advBasePts} pts → {advPct}%
+                                            <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700, textAlign: 'right' }}>
+                                              Nota: {advGrade100} • {advPct}%
                                             </span>
                                           </div>
                                         ) : (
@@ -4909,11 +5088,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                               max={adv.percentage}
                                               value={advPct}
                                               onFocus={(ev) => ev.target.select()}
-                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, false)}
+                                              onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, activeProj, adv, parseFloat(ev.target.value) || 0, 'PERCENTAGE')}
                                               style={{ width: '74px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.88rem' }}
                                             />
-                                            <span style={{ fontSize: '0.72rem', color: '#10b981', fontWeight: 700 }}>
-                                              / {adv.percentage}% ({advPts} pts)
+                                            <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700, textAlign: 'right' }}>
+                                              Nota: {advGrade100} • {advPts}/{advBasePts} pts
                                             </span>
                                           </div>
                                         )}
@@ -4924,9 +5103,24 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                               ) : (
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '8px 10px', borderRadius: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
                                   <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                                    {scoringInputMode === 'POINTS' ? `Nota obtenida (0 - ${totalPts} pts):` : `Porcentaje obtenido (0 - ${activeProj.percentage}%):`}
+                                    {scoringInputMode === 'GRADE'
+                                      ? 'Nota (0 - 100):'
+                                      : scoringInputMode === 'POINTS'
+                                        ? `Puntos (0 - ${totalPts} pts):`
+                                        : `Porcentaje (0 - ${activeProj.percentage}%):`}
                                   </span>
-                                  {scoringInputMode === 'POINTS' ? (
+                                  {scoringInputMode === 'GRADE' ? (
+                                    <input
+                                      type="number"
+                                      step="0.5"
+                                      min={0}
+                                      max={100}
+                                      value={projGrade100}
+                                      onFocus={(ev) => ev.target.select()}
+                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, 'GRADE')}
+                                      style={{ width: '84px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.9rem' }}
+                                    />
+                                  ) : scoringInputMode === 'POINTS' ? (
                                     <input
                                       type="number"
                                       step="0.5"
@@ -4934,7 +5128,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                       max={totalPts}
                                       value={ptsVal}
                                       onFocus={(ev) => ev.target.select()}
-                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, true)}
+                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, 'POINTS')}
                                       style={{ width: '84px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.9rem' }}
                                     />
                                   ) : (
@@ -4945,7 +5139,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                       max={activeProj.percentage}
                                       value={pctVal}
                                       onFocus={(ev) => ev.target.select()}
-                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, false)}
+                                      onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, activeProj, parseFloat(ev.target.value) || 0, 'PERCENTAGE')}
                                       style={{ width: '84px', padding: '6px', textAlign: 'center', borderRadius: '8px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, fontSize: '0.9rem' }}
                                     />
                                   )}
@@ -4970,17 +5164,9 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           const isAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
                           if (!isAdv) {
                             return (
-                              <th key={p.id} style={{ padding: '10px', textAlign: 'center', minWidth: '150px', borderLeft: '1px solid var(--border-subtle)' }}>
+                              <th key={p.id} style={{ padding: '10px', textAlign: 'center', minWidth: '170px', borderLeft: '1px solid var(--border-subtle)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
                                   <span style={{ fontWeight: 800 }}>{p.title}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditProjectModal(p)}
-                                    style={{ background: 'none', border: 'none', color: '#6366f1', cursor: 'pointer', padding: '2px' }}
-                                    title="Editar proyecto o dividir en avances"
-                                  >
-                                    <Edit3 size={13} />
-                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteProject(p.id, p.title)}
@@ -4993,6 +5179,23 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                 <div style={{ fontSize: '0.72rem', color: '#6366f1', fontWeight: 800 }}>
                                   Nota Única • {p.percentage}% • {p.totalPoints || 100} pts
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditProjectModal(p)}
+                                  style={{
+                                    marginTop: '5px',
+                                    padding: '2px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px solid rgba(99, 102, 241, 0.35)',
+                                    background: 'rgba(99, 102, 241, 0.1)',
+                                    color: '#4f46e5',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  + Dividir en Avances
+                                </button>
                               </th>
                             );
                           }
@@ -5000,7 +5203,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                           return (
                             <React.Fragment key={p.id}>
                               {(p.advances || []).map(adv => (
-                                <th key={adv.id} style={{ padding: '10px 8px', textAlign: 'center', minWidth: '130px', borderLeft: '1px solid var(--border-subtle)', background: 'rgba(99, 102, 241, 0.04)' }}>
+                                <th key={adv.id} style={{ padding: '10px 8px', textAlign: 'center', minWidth: '138px', borderLeft: '1px solid var(--border-subtle)', background: 'rgba(99, 102, 241, 0.04)' }}>
                                   <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#6366f1', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                                     {p.title}
                                   </div>
@@ -5010,18 +5213,10 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                   </div>
                                 </th>
                               ))}
-                              <th style={{ padding: '10px 8px', textAlign: 'center', minWidth: '135px', borderLeft: '1px dashed rgba(99, 102, 241, 0.4)', borderRight: '1px solid var(--border-subtle)', background: 'rgba(79, 70, 229, 0.09)' }}>
+                              <th style={{ padding: '10px 8px', textAlign: 'center', minWidth: '155px', borderLeft: '1px dashed rgba(99, 102, 241, 0.4)', borderRight: '1px solid var(--border-subtle)', background: 'rgba(79, 70, 229, 0.09)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
                                   <Layers size={13} color="#4f46e5" />
                                   <span style={{ fontWeight: 800, color: '#4f46e5' }}>{p.title}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditProjectModal(p)}
-                                    style={{ background: 'none', border: 'none', color: '#4f46e5', cursor: 'pointer', padding: '2px' }}
-                                    title="Editar avances y valores de este proyecto"
-                                  >
-                                    <Edit3 size={13} />
-                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteProject(p.id, p.title)}
@@ -5032,8 +5227,25 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                   </button>
                                 </div>
                                 <div style={{ fontSize: '0.7rem', color: '#4f46e5', fontWeight: 800 }}>
-                                  Nota Auto ({p.percentage}%)
+                                  Total Auto ({p.percentage}%)
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditProjectModal(p)}
+                                  style={{
+                                    marginTop: '5px',
+                                    padding: '2px 8px',
+                                    borderRadius: '6px',
+                                    border: '1px solid rgba(79, 70, 229, 0.4)',
+                                    background: 'rgba(79, 70, 229, 0.14)',
+                                    color: '#4f46e5',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  + Avances / Editar
+                                </button>
                               </th>
                             </React.Fragment>
                           );
@@ -5066,6 +5278,7 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                 : p.percentage > 0
                                   ? Number(((pctVal / p.percentage) * totalPts).toFixed(1))
                                   : 0;
+                              const projGrade100 = getGrade100(pctVal, p.percentage);
                               const isAdv = p.gradingMode === 'ADVANCES' && (p.advances?.length || 0) > 0;
 
                               if (!isAdv) {
@@ -5073,7 +5286,30 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                 return (
                                   <td key={p.id} style={{ padding: '8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
                                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                      {scoringInputMode === 'POINTS' ? (
+                                      {scoringInputMode === 'GRADE' ? (
+                                        <>
+                                          <input
+                                            type="number"
+                                            step="0.5"
+                                            max={100}
+                                            min={0}
+                                            value={projGrade100}
+                                            data-excel-table="proyectos"
+                                            data-row={idx}
+                                            data-col={colIdx}
+                                            onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                            onFocus={(ev) => {
+                                              setActiveGradingStudentId(item.studentId);
+                                              ev.target.select();
+                                            }}
+                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, 'GRADE')}
+                                            style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                          />
+                                          <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                            {ptsVal}/{totalPts} pts • {pctVal}%
+                                          </span>
+                                        </>
+                                      ) : scoringInputMode === 'POINTS' ? (
                                         <>
                                           <input
                                             type="number"
@@ -5089,11 +5325,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                               setActiveGradingStudentId(item.studentId);
                                               ev.target.select();
                                             }}
-                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, true)}
+                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, 'POINTS')}
                                             style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                           />
-                                          <span style={{ fontSize: '0.7rem', color: '#6366f1', fontWeight: 700 }}>
-                                            = {pctVal}% / {p.percentage}%
+                                          <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
+                                            Nota: {projGrade100} • {pctVal}%
                                           </span>
                                         </>
                                       ) : (
@@ -5112,11 +5348,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                               setActiveGradingStudentId(item.studentId);
                                               ev.target.select();
                                             }}
-                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, false)}
+                                            onChange={(ev) => handleUpdateProjectByPointsOrPct(item.studentId, p, parseFloat(ev.target.value) || 0, 'PERCENTAGE')}
                                             style={{ width: '75px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                           />
-                                          <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 700 }}>
-                                            Nota: {ptsVal} / {totalPts}
+                                          <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
+                                            Nota: {projGrade100} • {ptsVal}/{totalPts} pts
                                           </span>
                                         </>
                                       )}
@@ -5137,11 +5373,35 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                       : adv.percentage > 0
                                         ? Number(((advPct / adv.percentage) * advBasePts).toFixed(1))
                                         : 0;
+                                    const advGrade100 = getGrade100(advPct, adv.percentage);
 
                                     return (
                                       <td key={adv.id} style={{ padding: '8px', textAlign: 'center', borderLeft: '1px solid var(--border-subtle)' }}>
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                                          {scoringInputMode === 'POINTS' ? (
+                                          {scoringInputMode === 'GRADE' ? (
+                                            <>
+                                              <input
+                                                type="number"
+                                                step="0.5"
+                                                max={100}
+                                                min={0}
+                                                value={advGrade100}
+                                                data-excel-table="proyectos"
+                                                data-row={idx}
+                                                data-col={colIdx}
+                                                onKeyDown={(ev) => handleExcelKeyDown(ev, idx, colIdx, filteredList.length, 'proyectos')}
+                                                onFocus={(ev) => {
+                                                  setActiveGradingStudentId(item.studentId);
+                                                  ev.target.select();
+                                                }}
+                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, 'GRADE')}
+                                                style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
+                                              />
+                                              <span style={{ fontSize: '0.66rem', color: '#6366f1', fontWeight: 700 }}>
+                                                {advPts}/{advBasePts} pts • {advPct}%
+                                              </span>
+                                            </>
+                                          ) : scoringInputMode === 'POINTS' ? (
                                             <>
                                               <input
                                                 type="number"
@@ -5157,11 +5417,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                                   setActiveGradingStudentId(item.studentId);
                                                   ev.target.select();
                                                 }}
-                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, true)}
+                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, 'POINTS')}
                                                 style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                               />
-                                              <span style={{ fontSize: '0.68rem', color: '#6366f1', fontWeight: 700 }}>
-                                                = {advPct}% / {adv.percentage}%
+                                              <span style={{ fontSize: '0.66rem', color: '#6366f1', fontWeight: 700 }}>
+                                                Nota: {advGrade100} • {advPct}%
                                               </span>
                                             </>
                                           ) : (
@@ -5180,11 +5440,11 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                                   setActiveGradingStudentId(item.studentId);
                                                   ev.target.select();
                                                 }}
-                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, false)}
+                                                onChange={(ev) => handleUpdateProjectAdvanceByPointsOrPct(item.studentId, p, adv, parseFloat(ev.target.value) || 0, 'PERCENTAGE')}
                                                 style={{ width: '72px', padding: '4px', textAlign: 'center', borderRadius: '6px', border: '1px solid var(--border-subtle)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                               />
-                                              <span style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
-                                                {advPts} / {advBasePts} pts
+                                              <span style={{ fontSize: '0.66rem', color: '#10b981', fontWeight: 700 }}>
+                                                Nota: {advGrade100} • {advPts}/{advBasePts} pts
                                               </span>
                                             </>
                                           )}
@@ -5193,13 +5453,16 @@ export const GroupWorkspaceView: React.FC<GroupWorkspaceViewProps> = ({
                                     );
                                   })}
 
-                                  {/* Columna calculada automáticamente del Proyecto */}
+                                  {/* Columna calculada automáticamente del Proyecto: % + Nota (0-100) + Puntos */}
                                   <td style={{ padding: '8px', textAlign: 'center', borderLeft: '1px dashed rgba(99, 102, 241, 0.4)', borderRight: '1px solid var(--border-subtle)', background: 'rgba(79, 70, 229, 0.05)' }}>
                                     <div style={{ fontWeight: 900, fontFamily: 'var(--font-mono)', color: '#4f46e5', fontSize: '0.88rem' }}>
                                       {pctVal}%
                                     </div>
-                                    <div style={{ fontSize: '0.68rem', color: '#10b981', fontWeight: 700 }}>
-                                      Nota: {ptsVal} / {totalPts}
+                                    <div style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 800 }}>
+                                      Nota: {projGrade100}
+                                    </div>
+                                    <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                                      {ptsVal} / {totalPts} pts
                                     </div>
                                   </td>
                                 </React.Fragment>

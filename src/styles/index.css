@@ -748,6 +748,14 @@ h1, h2, h3 {
     padding: 12px !important;
     gap: 14px !important;
   }
+
+  /* En móvil/tablet: liberar columnas sticky laterales de Asistencia/Cotidiano para que nunca bloqueen la pantalla */
+  .mobile-unstick-table th,
+  .mobile-unstick-table td {
+    position: static !important;
+    left: auto !important;
+    box-shadow: none !important;
+  }
 }
 
 /* Teléfonos (<= 768px): cabecera compacta en una línea, safe-areas y modales cómodos */
@@ -848,14 +856,6 @@ h1, h2, h3 {
   textarea.input-field,
   .login-card input {
     font-size: 16px !important;
-  }
-
-  /* En móvil: liberar columnas sticky laterales de Asistencia/Cotidiano que cubrían los 360px de pantalla */
-  .mobile-unstick-table th,
-  .mobile-unstick-table td {
-    position: static !important;
-    left: auto !important;
-    box-shadow: none !important;
   }
 }
 
