@@ -9,13 +9,20 @@ export const ChalkboardLoginOverlay: React.FC<ChalkboardLoginOverlayProps> = ({ 
   if (typeof document === 'undefined') return null;
 
   const displayName = (userName || '').trim() || 'Docente';
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour >= 5 && hour < 12
+      ? '¡Buenos días!'
+      : hour >= 12 && hour < 18
+        ? '¡Buenas tardes!'
+        : '¡Buenas noches!';
 
   return createPortal(
     <div
       className="chalkboard-login-overlay no-print"
       role="status"
       aria-live="polite"
-      aria-label={`Bienvenido, ${displayName}`}
+      aria-label={`${timeGreeting} ${displayName}`}
       style={{
         position: 'fixed',
         inset: 0,
@@ -90,7 +97,7 @@ export const ChalkboardLoginOverlay: React.FC<ChalkboardLoginOverlayProps> = ({ 
               ★ ALL-IN • AULA DIGITAL ★
             </div>
             <div style={{ fontSize: 'clamp(1.45rem, 5vw, 2rem)', fontWeight: 900, letterSpacing: '0.03em' }}>
-              ¡Bienvenido!
+              {timeGreeting}
             </div>
           </div>
 
